@@ -9,7 +9,15 @@ Transparency is part of the product. A knowledge platform you build on should vi
 keep improving - so here it is, release by release.
 
 <!-- POST-ROUTINE-ANCHOR: the shipping-test post-routine inserts auto-drafted entries as an HTML comment directly below this line; an author turns each draft into a real `## vX` section and deletes the comment. -->
-<!-- baseline-sha: 77ac909 -->
+<!-- baseline-sha: b9f60db -->
+
+## v0.9.34 - A fresh install starts without a license, natively on Apple Silicon
+
+*3 December 2026 · [GCTRL Team / TortillaJackson](https://github.com/TortillaJackson)*
+
+- **A new installation comes up before you enter a license.** The extraction and fusion services waited for the license agent to report healthy, and the agent reports healthy only once a license is active. On an installation without a license, `docker compose up` gave up after 90 seconds with "dependency failed to start: container gctrl-agent is unhealthy", and the installer stopped before its last step. Both services now wait for the agent to run, not for a license. Until you activate one, extraction holds its jobs and resumes them afterwards, and a merge job ends with "License not activated". The health status of the agent still shows whether a license is active. An existing installation gets the new start order when you run the installer again.
+- **The license agent starts without its key file.** The agent verifies licenses with the public key of the license server. It used to exit at start when that key was missing, and every service that waits for the agent stayed down. The agent now starts in every case. It fetches a missing key from the license server, the same address the installer uses, and saves it for the next start. When it cannot reach the server either, `/status` and `/health` report `public_key_missing` and the agent keeps trying.
+- **Agent and API run natively on arm64.** Both images existed for amd64 only and ran under emulation on Apple Silicon and other arm64 hosts. They are now published for amd64 and arm64, like the other services, so GCTRL needs no emulation on an arm64 host. The in-app update moves an arm64 host to the native images.
 
 ## v0.9.33 - Updates install again on Apple Silicon
 
