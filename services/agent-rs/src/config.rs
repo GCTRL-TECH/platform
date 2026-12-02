@@ -1,7 +1,9 @@
 #[derive(Clone)]
 pub struct Config {
     pub license_jwt_path:   String,
-    pub license_public_key: String,
+    /// The license server's public key, resolved on demand (see `pubkey.rs`).
+    /// Absent at start is a reportable state, not a reason to exit.
+    pub public_key:         std::sync::Arc<crate::pubkey::PublicKey>,
     pub api_url:            String,
     pub port:               u16,
     /// Where the verified ER tuning profile is cached + served from (/tuning).
@@ -29,20 +31,19 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Self {
-        let license_public_key = if let Ok(path) = std::env::var("GCTRL_LICENSE_PUBLIC_KEY_FILE") {
-            std::fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("Failed to read public key from {path}: {e}"))
-        } else {
-            std::env::var("GCTRL_LICENSE_PUBLIC_KEY")
-                .expect("GCTRL_LICENSE_PUBLIC_KEY or GCTRL_LICENSE_PUBLIC_KEY_FILE must be set")
-        };
+        let api_url = std::env::var("GCTRL_API_URL")
+            .unwrap_or_else(|_| "https://api.gctrl.tech".into());
+        let non_empty = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
 
         Self {
             license_jwt_path: std::env::var("GCTRL_LICENSE_JWT_PATH")
                 .unwrap_or_else(|_| "/app/config/license.jwt".into()),
-            license_public_key,
-            api_url: std::env::var("GCTRL_API_URL")
-                .unwrap_or_else(|_| "https://api.gctrl.tech".into()),
+            public_key: std::sync::Arc::new(crate::pubkey::PublicKey::new(
+                non_empty("GCTRL_LICENSE_PUBLIC_KEY_FILE"),
+                non_empty("GCTRL_LICENSE_PUBLIC_KEY"),
+                api_url.clone(),
+            )),
+            api_url,
             port: std::env::var("PORT").ok()
                 .and_then(|p| p.parse().ok())
                 .unwrap_or(7070),
@@ -58,5 +59,24 @@ impl Config {
             license_key_path: std::env::var("GCTRL_LICENSE_KEY_PATH")
                 .unwrap_or_else(|_| "/app/config/license.key".into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A fresh device has neither GCTRL_LICENSE_PUBLIC_KEY nor a key file yet. The
+    // agent must still come up (and report why it cannot enforce a license), not
+    // exit before it listens: an exited agent turns the container unhealthy and
+    // nothing that waits for it starts.
+    #[test]
+    fn from_env_does_not_panic_without_a_key() {
+        if std::env::var("GCTRL_LICENSE_PUBLIC_KEY").is_ok()
+            || std::env::var("GCTRL_LICENSE_PUBLIC_KEY_FILE").is_ok()
+        {
+            return; // a developer shell with a key set proves nothing here
+        }
+        let _ = Config::from_env();
     }
 }

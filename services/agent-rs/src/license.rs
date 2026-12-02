@@ -29,7 +29,8 @@ pub struct LicenseCache {
     claims:        Option<LicenseClaims>,
     local_balance: i64,
     /// Machine-readable activation state for /status + /health + operators:
-    /// "active" | "unactivated" | "fingerprint_mismatch" | "revoked" | "seat_limit".
+    /// "active" | "unactivated" | "fingerprint_mismatch" | "revoked" | "seat_limit" |
+    /// "public_key_missing".
     reason:        &'static str,
     /// Grace flag: a validly-signed license is being honored but its fingerprint
     /// binding is stale (e.g. first boot after the fingerprint fix). Enforcement
@@ -39,11 +40,17 @@ pub struct LicenseCache {
 
 impl LicenseCache {
     pub fn unactivated() -> Self {
+        Self::unactivated_because("unactivated")
+    }
+
+    /// Unactivated for a named cause that /status and /health report, e.g.
+    /// "public_key_missing": the agent runs but cannot verify any license yet.
+    pub fn unactivated_because(reason: &'static str) -> Self {
         Self {
             activated:     false,
             claims:        None,
             local_balance: 0,
-            reason:        "unactivated",
+            reason,
             needs_reattest: false,
         }
     }

@@ -56,7 +56,10 @@ pub async fn beat(
     let payload    = HeartbeatPayload { usage_report: records.clone(), tuning_version, instance_version: instance_version.clone() };
     let jwt        = tokio::fs::read_to_string(&cfg.license_jwt_path).await.unwrap_or_default();
     let license_jwt_path = cfg.license_jwt_path.clone();
-    let license_public_key = cfg.license_public_key.clone();
+    // An activated agent has resolved the key. Without one (a beat can also be
+    // sent unactivated, after POST /version) the verifications below simply fail
+    // and keep the last good state.
+    let license_public_key = cfg.public_key.get().await.unwrap_or_default();
     let tuning_profile_path = cfg.tuning_profile_path.clone();
     let version_path = cfg.version_path.clone();
     let reported_version_path = cfg.reported_version_path.clone();

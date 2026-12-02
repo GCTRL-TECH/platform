@@ -68,7 +68,8 @@ struct StatusResponse {
     current_version:  String,
     /// Machine-readable activation state so operators/monitoring can react to the
     /// SPECIFIC cause: "active" | "unactivated" | "fingerprint_mismatch" (grace,
-    /// re-attesting) | "revoked" | "seat_limit" | "server_rejected".
+    /// re-attesting) | "revoked" | "seat_limit" | "server_rejected" |
+    /// "public_key_missing" (no license can be verified until the key is there).
     reason:           String,
 }
 
@@ -76,6 +77,20 @@ async fn handle_activate(
     State(state): State<AppState>,
     Json(req): Json<ActivateRequest>,
 ) -> impl IntoResponse {
+    // 0. Without the license server's public key the license that comes back could
+    // not be verified. Say so before anything is requested or written.
+    let Some(public_key) = state.cfg.public_key.get().await else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": format!(
+                    "License public key unavailable: the key file is missing and {}/v1/public-key could not be reached. Check the network or re-run the installer, then try again.",
+                    state.cfg.api_url
+                )
+            })),
+        );
+    };
+
     // 1. Compute the stable instance fingerprint (persisted UUID, recreate-safe)
     let fingerprint = crate::fingerprint::compute(&state.cfg.instance_id_path).await;
 
@@ -140,7 +155,7 @@ async fn handle_activate(
     }
 
     // 5. Update in-memory cache
-    match crate::license::LicenseCache::from_token(&data.license_jwt, &state.cfg.license_public_key) {
+    match crate::license::LicenseCache::from_token(&data.license_jwt, &public_key) {
         Ok(new_cache) => {
             *state.cache.write().await = new_cache;
         }

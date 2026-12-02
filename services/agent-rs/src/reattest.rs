@@ -90,7 +90,9 @@ async fn attempt(
             tracing::warn!("re-attest: failed to persist refreshed JWT: {e}");
             return Outcome::Retry;
         }
-        match LicenseCache::from_token(&data.license_jwt, &cfg.license_public_key) {
+        // Grace means a license was verified, so the key is resolved; a miss retries.
+        let Some(public_key) = cfg.public_key.get().await else { return Outcome::Retry };
+        match LicenseCache::from_token(&data.license_jwt, &public_key) {
             Ok(fresh) => { *cache.write().await = fresh; Outcome::Ok }
             Err(e) => { tracing::warn!("re-attest: refreshed JWT parse failed: {e}"); Outcome::Retry }
         }
