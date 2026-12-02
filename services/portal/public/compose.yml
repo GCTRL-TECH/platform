@@ -9,9 +9,7 @@
 services:
   gctrl-agent:
     image: ghcr.io/gctrl-tech/agent:${GCTRL_IMAGE_TAG:-latest}
-    # Rust service - amd64 image; runs natively on amd64 and via Rosetta 2 on
-    # Apple Silicon. Pinned so Docker doesn't warn about a missing arm64 variant.
-    platform: linux/amd64
+    # Rust service - multi-arch image (amd64 + arm64), native on Apple Silicon.
     container_name: gctrl-agent
     restart: unless-stopped
     ports:
@@ -98,8 +96,14 @@ services:
     volumes:
       - gctrl-kex-models:/app/models
     depends_on:
+      # Started, not healthy: the agent's healthcheck reports the LICENSE (503 until
+      # one is activated). Waiting for "healthy" made `docker compose up` give up
+      # after 90s on every install without a license yet ("dependency failed to
+      # start: container gctrl-agent is unhealthy") and this service never started.
+      # Until activation the agent denies /check: extraction holds its jobs and
+      # resumes them afterwards, a merge job fails with "License not activated".
       gctrl-agent:
-        condition: service_healthy
+        condition: service_started
       gctrl-redis:
         condition: service_started
     networks:
@@ -153,8 +157,14 @@ services:
       - PHOENIX_OTLP_URL=${PHOENIX_OTLP_URL:-}
       - PHOENIX_SERVICE_NAME=gctrl-fuse
     depends_on:
+      # Started, not healthy: the agent's healthcheck reports the LICENSE (503 until
+      # one is activated). Waiting for "healthy" made `docker compose up` give up
+      # after 90s on every install without a license yet ("dependency failed to
+      # start: container gctrl-agent is unhealthy") and this service never started.
+      # Until activation the agent denies /check: extraction holds its jobs and
+      # resumes them afterwards, a merge job fails with "License not activated".
       gctrl-agent:
-        condition: service_healthy
+        condition: service_started
       gctrl-redis:
         condition: service_started
     networks:
@@ -162,8 +172,7 @@ services:
 
   gctrl-api:
     image: ghcr.io/gctrl-tech/api:${GCTRL_IMAGE_TAG:-latest}
-    # Rust service - amd64 image; native on amd64, Rosetta 2 on Apple Silicon.
-    platform: linux/amd64
+    # Rust service - multi-arch image (amd64 + arm64), native on Apple Silicon.
     container_name: gctrl-api
     restart: unless-stopped
     ports:

@@ -168,14 +168,29 @@ jobs:
             ghcr.io/gctrl-tech/license-api:latest
             ghcr.io/gctrl-tech/license-api:${{ github.sha }}
 
-  build-agent-rs:
+  # ── Agent and API (Rust): multi-arch, each architecture built natively ─────
+  # A Rust release build under QEMU takes hours, so each architecture compiles on
+  # a runner of that architecture and is pushed under an arch tag
+  # (:<git-sha>-amd64, :<git-sha>-arm64). The job that keeps the old name
+  # (build-agent-rs / build-api-rs) then joins the two into one multi-arch image
+  # under the customer tags. It only runs when BOTH architectures built and passed
+  # their smoke test, so :latest never points at half a release.
+
+  build-agent-rs-arch:
     needs: changes
     if: needs.changes.outputs.agent == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3
@@ -185,31 +200,78 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Check agent-rs (show real errors)
-        run: cd services/agent-rs && cargo check 2>&1
-      - name: Build and push agent (Rust)
+      - name: Check and test agent-rs (show real errors)
+        run: cd services/agent-rs && cargo check 2>&1 && cargo test 2>&1
+      - name: Build and push agent (Rust, ${{ matrix.arch }})
         uses: docker/build-push-action@v5
         with:
           context: ./services/agent-rs
           push: true
-          # Single-platform image: push a plain manifest, not an index with an
-          # attestation entry. arm64 hosts run this image under emulation and
-          # cannot pull an index that has no arm64 entry (run 329, 2026-11-18).
+          # Plain single-platform manifest, no attestation entry: the join below
+          # must list exactly amd64 and arm64 (run 329, 2026-11-18).
           provenance: false
           sbom: false
-          tags: |
-            ghcr.io/gctrl-tech/agent:latest
-            ghcr.io/gctrl-tech/agent:${{ github.sha }}
-            ghcr.io/gctrl-tech/agent:v${{ env.VERSION }}
+          tags: ghcr.io/gctrl-tech/agent:${{ github.sha }}-${{ matrix.arch }}
+      - name: Smoke test - the agent starts without a license key
+        # No key file, no key variable, license server unreachable: the agent must
+        # still listen and name the cause. It used to exit before it listened, the
+        # container went unhealthy and nothing waiting for it started (2026-12-02).
+        env:
+          IMAGE: ghcr.io/gctrl-tech/agent:${{ github.sha }}-${{ matrix.arch }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = "$ARCH"
+          docker run -d --name agent-smoke -p 127.0.0.1:7070:7070 \
+            -e GCTRL_API_URL=http://127.0.0.1:9 "$IMAGE"
+          body=""
+          for _ in $(seq 1 30); do
+            body="$(curl -fsS -m 2 http://127.0.0.1:7070/status || true)"
+            [ -n "$body" ] && break
+            sleep 1
+          done
+          docker logs agent-smoke 2>&1 | tail -20
+          echo "status: $body"
+          echo "$body" | jq -e '.activated == false and .reason == "public_key_missing"'
 
-  build-api-rs:
+  build-agent-rs:
+    needs: build-agent-rs-arch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the multi-arch agent image
+        env:
+          REPO: ghcr.io/gctrl-tech/agent
+          SHA: ${{ github.sha }}
+        run: |
+          docker buildx imagetools create \
+            -t "$REPO:latest" -t "$REPO:$SHA" -t "$REPO:v$VERSION" \
+            "$REPO:$SHA-amd64" "$REPO:$SHA-arm64"
+          docker buildx imagetools inspect "$REPO:v$VERSION"
+
+  build-api-rs-arch:
     needs: changes
     if: needs.changes.outputs.api == 'true' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     permissions:
       contents: read
       packages: write
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - uses: docker/login-action@v3
@@ -221,21 +283,53 @@ jobs:
         uses: dtolnay/rust-toolchain@1.95.0
       - name: Check api-rs (show real errors)
         run: cd services/api-rs && cargo check 2>&1
-      - name: Build and push api (Rust)
+      - name: Build and push api (Rust, ${{ matrix.arch }})
         uses: docker/build-push-action@v5
         with:
           context: ./services/api-rs
           push: true
-          # Single-platform image: push a plain manifest, not an index with an
-          # attestation entry. arm64 hosts run this image under emulation and
-          # cannot pull an index that has no arm64 entry (run 329, 2026-11-18).
+          # Plain single-platform manifest, no attestation entry: the join below
+          # must list exactly amd64 and arm64 (run 329, 2026-11-18).
           provenance: false
           sbom: false
           build-args: APP_VERSION=${{ env.VERSION }}
-          tags: |
-            ghcr.io/gctrl-tech/api:latest
-            ghcr.io/gctrl-tech/api:${{ github.sha }}
-            ghcr.io/gctrl-tech/api:v${{ env.VERSION }}
+          tags: ghcr.io/gctrl-tech/api:${{ github.sha }}-${{ matrix.arch }}
+      - name: Smoke test - the api binary runs on this architecture
+        # Without its environment the api stops at the first required variable.
+        # Reaching that message proves the binary loads and runs here (no exec
+        # format error, no missing shared library).
+        env:
+          IMAGE: ghcr.io/gctrl-tech/api:${{ github.sha }}-${{ matrix.arch }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          test "$(docker image inspect -f '{{.Architecture}}' "$IMAGE")" = "$ARCH"
+          out="$(docker run --rm "$IMAGE" 2>&1 || true)"
+          echo "$out" | tail -20
+          echo "$out" | grep -q "must be set"
+
+  build-api-rs:
+    needs: build-api-rs-arch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the multi-arch api image
+        env:
+          REPO: ghcr.io/gctrl-tech/api
+          SHA: ${{ github.sha }}
+        run: |
+          docker buildx imagetools create \
+            -t "$REPO:latest" -t "$REPO:$SHA" -t "$REPO:v$VERSION" \
+            "$REPO:$SHA-amd64" "$REPO:$SHA-arm64"
+          docker buildx imagetools inspect "$REPO:v$VERSION"
 
   build-web:
     needs: changes

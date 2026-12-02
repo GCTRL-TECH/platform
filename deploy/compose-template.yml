@@ -93,8 +93,14 @@ services:
     volumes:
       - gctrl-kex-models:/app/models
     depends_on:
+      # Started, not healthy: the agent's healthcheck reports the LICENSE (503 until
+      # one is activated). Waiting for "healthy" made `docker compose up` give up
+      # after 90s on every install without a license yet ("dependency failed to
+      # start: container gctrl-agent is unhealthy") and this service never started.
+      # Until activation the agent denies /check: extraction holds its jobs and
+      # resumes them afterwards, a merge job fails with "License not activated".
       gctrl-agent:
-        condition: service_healthy
+        condition: service_started
       gctrl-redis:
         condition: service_started
     networks:
@@ -147,8 +153,14 @@ services:
       - PHOENIX_OTLP_URL=${PHOENIX_OTLP_URL:-}
       - PHOENIX_SERVICE_NAME=gctrl-fuse
     depends_on:
+      # Started, not healthy: the agent's healthcheck reports the LICENSE (503 until
+      # one is activated). Waiting for "healthy" made `docker compose up` give up
+      # after 90s on every install without a license yet ("dependency failed to
+      # start: container gctrl-agent is unhealthy") and this service never started.
+      # Until activation the agent denies /check: extraction holds its jobs and
+      # resumes them afterwards, a merge job fails with "License not activated".
       gctrl-agent:
-        condition: service_healthy
+        condition: service_started
       gctrl-redis:
         condition: service_started
     networks:
