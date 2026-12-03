@@ -92,6 +92,44 @@ def _safe_rel_type(relation_type: str) -> str:
     return safe
 
 
+# Indexes for the properties nodes are looked up by with a label in the
+# pattern: (name, label, property).
+# The graph had none, so every `MERGE (n:Entity {uri: ...})` and every lookup by
+# name read all nodes with the label (about 90 ms each on 176,000 nodes): once
+# per extracted entity and twice per relation on ingest. Plain indexes, not
+# uniqueness constraints: merged nodes build their uri by concatenation, and a
+# constraint fails on a graph that already holds a duplicate.
+GRAPH_INDEXES = (
+    ("gctrl_entity_uri", "Entity", "uri"),
+    ("gctrl_entity_name", "Entity", "name"),
+    ("gctrl_entity_owner", "Entity", "_owner"),
+    ("gctrl_entity_file", "Entity", "_file"),
+    ("gctrl_merged_compilation", "Merged", "_compilation"),
+)
+
+
+def ensure_graph_indexes(driver):
+    """Create the indexes the graph does not have yet (``IF NOT EXISTS``).
+
+    Never raises: the graph works without them, only slower. Neo4j populates an
+    index in the background (a few seconds on 176,000 nodes) and keeps serving.
+    Returns how many statements went through."""
+    done = 0
+    try:
+        with driver.session() as session:
+            for name, label, prop in GRAPH_INDEXES:
+                try:
+                    # consume(): an error surfaces here, under this index's name,
+                    # not inside the next statement.
+                    session.run(f"CREATE INDEX {name} IF NOT EXISTS FOR (n:{label}) ON (n.{prop})").consume()
+                    done += 1
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning(f"KGBuilder: index {name} failed: {redact_url(exc)}")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"KGBuilder: could not ensure graph indexes: {redact_url(exc)}")
+    return done
+
+
 class KGBuilder:
     """Writes entities and relations to Neo4j as a knowledge graph."""
 
@@ -101,13 +139,22 @@ class KGBuilder:
     def connect(self) -> None:
         """Open Neo4j driver connection."""
         if self._driver is None:
-            self._driver = GraphDatabase.driver(
+            driver = GraphDatabase.driver(
                 config.NEO4J_URI,
                 auth=(config.NEO4J_USER, config.NEO4J_PASSWORD),
             )
-            # Verify connectivity immediately
-            self._driver.verify_connectivity()
+            # Verify connectivity immediately. Keep the driver only once this
+            # passed: a driver kept after a failed check made every later call
+            # skip connect(), so a graph that came up after this worker never
+            # got its indexes (and /health reported it as connected).
+            try:
+                driver.verify_connectivity()
+            except Exception:
+                driver.close()
+                raise
+            self._driver = driver
             logger.info(f"Connected to Neo4j at {redact_url(config.NEO4J_URI)}")
+            ensure_graph_indexes(self._driver)
 
     def close(self) -> None:
         """Close the driver and release connections."""

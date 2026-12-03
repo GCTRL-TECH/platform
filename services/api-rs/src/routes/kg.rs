@@ -1956,6 +1956,9 @@ pub(crate) async fn purge_compilation_graph(
     let orphans = orphaned_jobs(db, compilation_id).await;
     let mut stats = crate::services::neo4j::purge_compilation(neo, compilation_id).await;
     let job_stats = crate::services::neo4j::purge_jobs(neo, &orphans).await;
+    // Their rows stay as `completed`; without the flag the same document sent
+    // again would "reuse" an extraction that has no graph any more.
+    crate::services::source_docs::mark_graph_purged(db, &orphans).await;
     stats.nodes_deleted += job_stats.nodes_deleted;
     stats.rels_deleted += job_stats.rels_deleted;
     if stats.total() > 0 {
@@ -3141,7 +3144,7 @@ async fn entity_detail(
     //    CANONICAL one DETERMINISTICALLY: highest total degree first, then lowest
     //    internal id as a stable tie-break — never an arbitrary `LIMIT 1`.
     let cypher = format!(
-        "MATCH (n {{name: $name}}) WHERE {where_clause} AND coalesce(n._min_rank,0) <= $rank \
+        "MATCH (n:Entity {{name: $name}}) WHERE {where_clause} AND coalesce(n._min_rank,0) <= $rank \
          OPTIONAL MATCH (n)-[ro]->() \
          OPTIONAL MATCH ()-[ri]->(n) \
          WITH n, count(DISTINCT ro) AS outDegree, count(DISTINCT ri) AS inDegree \

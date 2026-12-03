@@ -6,6 +6,11 @@ use uuid::Uuid;
 use crate::{error::{AppError, Result}, middleware::auth::JwtClaims};
 use neo4rs::Node;
 
+/// Appended to every answer prompt. The prompts and the context framing are
+/// English; without this line a German question was answered in English now
+/// and then (2 of 24 runs measured against a German knowledge base).
+const ANSWER_LANGUAGE_RULE: &str = " LANGUAGE: Answer in the language of the question. A German question gets a German answer, whatever language the context or these instructions are in.";
+
 #[derive(Deserialize)]
 struct QueryReq {
     message: String,
@@ -813,7 +818,7 @@ async fn query(
         // and the history is preserved below it (audit trail). `asserted_at` is bumped
         // on every re-extraction; fall back to `created_at` for pre-existing edges.
         let cypher = format!(
-            "MATCH (n) WHERE n.name IN $names AND (n.user_id IS NULL OR n.user_id = $uid) \
+            "MATCH (n:Entity) WHERE n.name IN $names AND (n.user_id IS NULL OR n.user_id = $uid) \
              AND coalesce(n._min_rank,0) <= $rank \
              OPTIONAL MATCH (n)-[r]->(m) \
                WHERE coalesce(m._min_rank,0) <= $rank AND coalesce(r._min_rank,0) <= $rank \
@@ -1249,7 +1254,7 @@ async fn query(
     // document instead of evading — chunk text alone never carries that metadata.
     if let Some(ref c) = claims {
         if !entity_names.is_empty() {
-            let prov_cypher = "MATCH (n) WHERE n.name IN $names \
+            let prov_cypher = "MATCH (n:Entity) WHERE n.name IN $names \
                 AND (n._owner = $uid OR n.user_id = $uid OR n.user_id IS NULL) \
                 AND coalesce(n._min_rank,0) <= $rank \
                 RETURN DISTINCT n.name AS name, n._source_job AS sj";
@@ -1390,6 +1395,7 @@ async fn query(
 
     // ORDERING MODE overlay: chronology questions want a bare ordered list, not
     // prose — one terse event per line so the sequence is unambiguous.
+    let base_system_prompt = format!("{base_system_prompt}{ANSWER_LANGUAGE_RULE}");
     let system_prompt: String = if ordering_mode {
         format!("{base_system_prompt}\n\n\
             ORDERING MODE — the user asks for the ORDER in which events/aspects occurred or were brought up. \
@@ -1534,7 +1540,7 @@ async fn query(
         Some(_) => {
             // Embed the actual entity names into a readable cypher string for the response
             let names_repr: Vec<Value> = entity_names.iter().map(|n| json!(n)).collect();
-            json!(format!("MATCH (n) WHERE n.name IN {:?} OPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m LIMIT 100", names_repr))
+            json!(format!("MATCH (n:Entity) WHERE n.name IN {:?} OPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m LIMIT 100", names_repr))
         }
         None => Value::Null,
     };
@@ -1706,8 +1712,9 @@ async fn deep_query(
          across up to {max} turns. When you have enough evidence, STOP calling tools and write a \
          THOROUGH, well-structured final answer that synthesizes ALL the evidence you gathered, \
          explains the relationships and context, and cites sources as [1], [2], etc. Prefer depth \
-         and completeness — this is deep mode, so be more detailed than a quick answer.{hint}",
+         and completeness — this is deep mode, so be more detailed than a quick answer.{hint}{lang}",
         base = base_prompt,
+        lang = ANSWER_LANGUAGE_RULE,
         hot = hot_preamble,
         max = MAX_ITERS,
         hint = compilation_hint,
@@ -2117,5 +2124,22 @@ mod fact_tag_tests {
             f("Maren", "SPEAKS", "German", ""),
         ];
         assert_eq!(fact_tags(&facts), vec!["", ""]);
+    }
+}
+
+#[cfg(test)]
+mod answer_language_tests {
+    use super::ANSWER_LANGUAGE_RULE;
+
+    // Both answer paths (fast and deep) carry the rule. The needle is assembled
+    // from parts so this test does not count itself.
+    #[test]
+    fn both_answer_prompts_carry_the_language_rule() {
+        assert!(ANSWER_LANGUAGE_RULE.contains("language of the question"));
+        let src = include_str!("rag.rs");
+        let fast = ["{base_system_prompt}", "{ANSWER_LANGUAGE_RULE}"].concat();
+        let deep = ["lang = ", "ANSWER_LANGUAGE_RULE,"].concat();
+        assert_eq!(src.matches(&fast).count(), 1);
+        assert_eq!(src.matches(&deep).count(), 1);
     }
 }

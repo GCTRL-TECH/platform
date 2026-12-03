@@ -193,16 +193,40 @@ pub fn may_reuse(resolution: &SourceDocResolution, force: bool) -> bool {
 pub const REUSABLE_STATUSES: [&str; 3] = ["pending", "processing", "completed"];
 
 /// The most recent reusable extraction for this document and these settings.
-pub async fn reusable_job(db: &sqlx::PgPool, key: &ReuseKey) -> Option<Uuid> {
-    sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM jobs
+/// The last clause is what keeps a reuse honest: deleting a knowledge base
+/// purges the graph of every extraction no other knowledge base references,
+/// but leaves the job row behind as `completed`. Reusing that row answered
+/// "extracted before, now also belongs to the target knowledge base" and left
+/// the target empty. `mark_graph_purged` flags such a row when its graph goes
+/// (migration 101 flags the ones that lost it earlier), and a flagged row is
+/// never offered for reuse. A retry rewrites `result` and so clears the flag
+/// together with rebuilding the graph.
+const REUSABLE_JOB_SQL: &str = "SELECT id FROM jobs
           WHERE user_id = $1 AND source_document_id = $2
             AND status::text = ANY($3)
             AND classification_level_id IS NOT DISTINCT FROM $4
             AND NULLIF(input->>'ontologyId', '') IS NOT DISTINCT FROM $5::text
             AND api_key_id IS NOT DISTINCT FROM $6
-          ORDER BY created_at DESC LIMIT 1",
-    )
+            AND COALESCE(result->>'graphPurged', '') <> 'true'
+          ORDER BY created_at DESC LIMIT 1";
+
+const MARK_GRAPH_PURGED_SQL: &str = "UPDATE jobs
+            SET result = COALESCE(result, '{}'::jsonb) || '{\"graphPurged\": true}'::jsonb
+          WHERE id = ANY($1)";
+
+/// Flag extractions whose graph was just removed while their job rows stay
+/// (a knowledge base was deleted and nothing else references them).
+pub async fn mark_graph_purged(db: &sqlx::PgPool, job_ids: &[Uuid]) {
+    if job_ids.is_empty() {
+        return;
+    }
+    if let Err(e) = sqlx::query(MARK_GRAPH_PURGED_SQL).bind(job_ids).execute(db).await {
+        tracing::error!("could not flag {} purged extraction(s): {e}", job_ids.len());
+    }
+}
+
+pub async fn reusable_job(db: &sqlx::PgPool, key: &ReuseKey) -> Option<Uuid> {
+    sqlx::query_scalar::<_, Uuid>(REUSABLE_JOB_SQL)
     .bind(key.user_id)
     .bind(key.source_document_id)
     .bind(REUSABLE_STATUSES.iter().map(|s| s.to_string()).collect::<Vec<_>>())
@@ -291,6 +315,18 @@ mod tests {
         assert!(!may_reuse(&touched, true));
         assert!(!may_reuse(&fresh, false));
         assert!(!may_reuse(&bumped, false));
+    }
+
+    // Delete a knowledge base, ingest the same text into another one: the old
+    // extraction's graph is gone, so it must not be offered for reuse.
+    #[test]
+    fn an_extraction_whose_graph_was_purged_is_never_reused() {
+        assert!(REUSABLE_JOB_SQL.contains("COALESCE(result->>'graphPurged', '') <> 'true'"));
+        // The flag the purge writes is the one the reuse query reads.
+        assert!(MARK_GRAPH_PURGED_SQL.contains(r#"'{"graphPurged": true}'::jsonb"#));
+        // The purge of a deleted knowledge base flags its orphaned extractions.
+        let kg = include_str!("../routes/kg.rs");
+        assert!(kg.contains(&["source_docs::mark_graph", "_purged(db, &orphans)"].concat()));
     }
 
     #[test]

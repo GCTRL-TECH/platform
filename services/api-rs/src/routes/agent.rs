@@ -530,6 +530,26 @@ fn search_failed(reason: &str, retryable: bool) -> Value {
 }
 
 #[cfg(test)]
+mod entity_label_tests {
+    // An index serves only a pattern that names its label. These read paths ran
+    // `MATCH (n {name: ..})` without one and read every node in the graph for each
+    // lookup (about 75 ms on 176,000 nodes, under 1 ms with the label).
+    // The needles are assembled from parts so this test does not find itself.
+    #[test]
+    fn name_lookups_on_the_read_paths_name_the_entity_label() {
+        let agent = include_str!("agent.rs");
+        let rag = include_str!("rag.rs");
+        let kg = include_str!("kg.rs");
+        let labelled = ["MATCH (n", ":Entity {{name: $name}})"].concat();
+        assert_eq!(agent.matches(&labelled).count(), 2, "get_entity and get_neighbors");
+        assert!(kg.contains(&[labelled.as_str(), " WHERE {where_clause}"].concat()), "entity_detail");
+        let unlabelled_list = ["MATCH (n) WHERE n.name", " IN $names"].concat();
+        assert_eq!(rag.matches(&unlabelled_list).count(), 0, "graph context and provenance");
+        assert_eq!(rag.matches(&["MATCH (n", ":Entity) WHERE n.name IN $names"].concat()).count(), 2);
+    }
+}
+
+#[cfg(test)]
 mod search_failed_tests {
     // A search that failed must not look like a search that found nothing.
     #[test]
@@ -1003,7 +1023,11 @@ async fn execute_tool_inner(
             } else {
                 String::new()
             };
-            let cypher = format!("MATCH (n {{name: $name}}) \
+            // `:Entity` on the anchor: every node with a name carries that label
+            // (the only other kind, `:Compilation`, has none), and only a pattern
+            // that names its label can use the index on Entity(name). Without it
+            // the lookup read every node in the graph.
+            let cypher = format!("MATCH (n:Entity {{name: $name}}) \
                 WHERE {nauth} AND coalesce(n._min_rank,0) <= $rank \
                 OPTIONAL MATCH (n)-[r]->(m) WHERE coalesce(m._min_rank,0) <= $rank {mjob} \
                 WITH n, [x IN collect(DISTINCT CASE WHEN r IS NULL THEN NULL ELSE \
@@ -2125,7 +2149,7 @@ async fn execute_tool_inner(
             // Neo4j 2026's `length()` only accepts a PATH (else 22N27) — `size()` returns
             // the hop count of the relationship list.
             let cypher = format!(
-                "MATCH (n {{name: $name}}) \
+                "MATCH (n:Entity {{name: $name}}) \
                    WHERE {nauth} AND coalesce(n._min_rank,0) <= $rank \
                  MATCH (n)-[r*1..{depth}]-(m) \
                    WHERE {mauth} AND coalesce(m._min_rank,0) <= $rank \
