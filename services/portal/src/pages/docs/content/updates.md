@@ -9,7 +9,16 @@ Transparency is part of the product. A knowledge platform you build on should vi
 keep improving - so here it is, release by release.
 
 <!-- POST-ROUTINE-ANCHOR: the shipping-test post-routine inserts auto-drafted entries as an HTML comment directly below this line; an author turns each draft into a real `## vX` section and deletes the comment. -->
-<!-- baseline-sha: b377552 -->
+<!-- baseline-sha: a58a68e -->
+
+## v0.9.36 - Search in a knowledge base in a millisecond, faster graph writes, an honest re-ingest
+
+*3 December 2026 · [GCTRL Team / TortillaJackson](https://github.com/TortillaJackson)*
+
+- **Searching one knowledge base is fast now.** The passage store had no index on the fields a search filters by. A search scoped to a small knowledge base walked the vector graph and checked candidate after candidate: 1,329 ms on an instance with 230,000 passages. With an index on the extraction id the same query takes 1 ms. End to end, the agent tool `search_chunks` went from 1,166 ms to 168 ms, and the lessons sweep of the memory cycle from 44 seconds to 2. The hits are the same as before. GCTRL creates the indexes itself when the extraction service starts, in a few seconds and without downtime.
+- **The graph has indexes.** Every lookup by identifier or by name used to read all entities: about 90 ms each on 176,000 nodes, once per extracted entity and twice per relation. With indexes the graph write of a document dropped from 1.14 to 0.18 seconds in our measurement. Reading an entity, its neighbours and the graph context of an answer now use the name index too.
+- **Re-ingesting a document after deleting its knowledge base works.** Deleting a knowledge base removes the graph of every extraction no other knowledge base uses, but the extraction stayed on record. Sending the same document again answered "extracted before" and attached that record: the new knowledge base stayed empty. GCTRL now reuses an extraction only while a knowledge base still refers to it, and extracts the document again otherwise.
+- **Answers follow the language of the question.** The answer prompt is written in English, and a German question was now and then answered in English: 2 of 24 runs in our test. The prompt now tells the model to answer in the language of the question.
 
 ## v0.9.35 - Search keeps answering during maintenance, rule learning copes with large code graphs
 
