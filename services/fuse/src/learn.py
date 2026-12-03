@@ -21,7 +21,9 @@ Safety gates before a learned rule is written as ``active``
    learned expression and threshold) and must reproduce the confirmed pairs
    better than today's default rule on the same entities (F1), and at least
    ``GCTRL_LEARN_MIN_F1``.
-2. It must not link a pair a person marked "not the same".
+2. It must not link a pair a person marked "not the same". A run uploads a
+   bounded number of entities; where more forbidden pairs exist than it can
+   test, the rule is only proposed, never applied on its own.
 3. It must fit this resolver build (at most two leaves — a three-leaf metric
    returns nothing here, see merger.MAX_METRIC_LEAVES).
 A rule that is valid but not better than the default is written as
@@ -63,6 +65,21 @@ def _min_pairs():
 
 def _min_f1():
     return float(os.environ.get("GCTRL_LEARN_MIN_F1", "0.8"))
+
+
+def _max_pairs():
+    """Most confirmed pairs one learning run trains on (GCTRL_LEARN_MAX_PAIRS).
+    WOMBAT compares every source name with every target name for each of its
+    measures, so memory grows with the square of this number. A code graph
+    brought 5000 confirmed pairs: the resolver ran out of heap after two minutes
+    at full load and learned nothing. 300 pairs stay far below that and are
+    plenty to fit a rule of at most two leaves. Never below the minimum a run
+    needs; a value that is not a number falls back to the default."""
+    try:
+        value = int(os.environ.get("GCTRL_LEARN_MAX_PAIRS", "300"))
+    except ValueError:
+        value = 300
+    return max(_min_pairs(), value)
 
 
 def _storage_dir():
@@ -142,6 +159,40 @@ def training_csv(pairs):
 
 def _csv_id(uri):
     return str(uri).replace(",", " ").replace("\n", " ")
+
+
+def sample_pairs(pairs, limit):
+    """At most ``limit`` pairs, evenly spread over the sorted set. Deterministic:
+    the same evidence always trains on the same pairs, so a learned rule can be
+    reproduced. A set at or below the limit is returned whole."""
+    limit = max(1, int(limit))
+    ordered = sorted(pairs)
+    if len(ordered) <= limit:
+        return set(ordered)
+    step = len(ordered) / limit
+    return {ordered[int(i * step)] for i in range(limit)}
+
+
+def training_view(confirmed, forbidden, limit):
+    """What one learning run uploads, trains on and is judged by.
+
+    ``limit`` pairs choose the entities: a quarter at most for forbidden pairs
+    (they ride along so the learned rule is tested against them), the rest for
+    confirmed ones. Training and the gate then use EVERY confirmed pair whose
+    two ends were uploaded, not only the sampled ones: where confirmed pairs
+    cluster around the same entities, a correct link between two uploaded
+    entities would otherwise count as a false positive.
+
+    Returns ``(source_uris, target_uris, gold_pairs, unchecked)``; ``unchecked``
+    is the number of forbidden pairs the rule cannot be tested against."""
+    limit = max(1, int(limit))
+    ride = sample_pairs(forbidden, max(1, limit // 4)) if forbidden else set()
+    picked = sample_pairs(confirmed, max(1, limit - len(ride)))
+    source = {a for a, _ in picked} | {a for a, _ in ride}
+    target = {b for _, b in picked} | {b for _, b in ride}
+    gold = {p for p in confirmed if p[0] in source and p[1] in target}
+    checked = {p for p in forbidden if p[0] in source and p[1] in target}
+    return source, target, gold, len(forbidden) - len(checked)
 
 
 def default_name_metric(names):
@@ -280,9 +331,10 @@ def preview(rule, learned_f1, baseline_f1, training_pairs):
     )
 
 
-def decide(learned_f1, baseline_f1, violations, leaves, min_f1, auto_apply):
+def decide(learned_f1, baseline_f1, violations, leaves, min_f1, auto_apply, unchecked=0):
     """Pure verdict: ``active`` (apply), ``proposed`` (show), or None (drop).
-    Returns ``(status, reason)``."""
+    Returns ``(status, reason)``. ``unchecked`` forbidden pairs (more than one
+    run can upload) keep a rule from going live on its own."""
     if leaves == 0 or leaves > MAX_LEAVES:
         return None, f"{leaves} leaves — this resolver build evaluates 1 to {MAX_LEAVES}"
     if violations:
@@ -293,6 +345,9 @@ def decide(learned_f1, baseline_f1, violations, leaves, min_f1, auto_apply):
         return "proposed", f"F1 {learned_f1:.2f} does not beat the default rule ({baseline_f1:.2f})"
     if not auto_apply:
         return "proposed", f"F1 {learned_f1:.2f} beats the default ({baseline_f1:.2f}); auto-apply is off"
+    if unchecked:
+        return "proposed", (f"F1 {learned_f1:.2f} beats the default ({baseline_f1:.2f}); "
+                            f"{unchecked} pair(s) marked not the same could not be checked")
     return "active", f"F1 {learned_f1:.2f} beats the default rule ({baseline_f1:.2f})"
 
 
@@ -449,18 +504,15 @@ def learn_type(owner, entity_type, pairs, cannot, threshold_accept, threshold_re
     usable = {p for p in pairs if p[0] in entities and p[1] in entities}
     if len(usable) < _min_pairs():
         return {"outcome": "skipped", "reason": f"only {len(usable)} confirmed pairs still in the graph"}
-
+    # Bounded upload (see _max_pairs, training_view): the resolver's memory no
+    # longer depends on how many pairs a knowledge base has confirmed.
     # Source = first member of every pair, target = second, exactly what the
     # training file says (WOMBAT samples both caches from the pairs).
-    src = [entities[a] for a, _ in sorted(usable)]
-    tgt = [entities[b] for _, b in sorted(usable)]
-    for a, b in sorted(cannot):
-        # Forbidden pairs ride along so the learned rule is tested against them.
-        if a in entities and b in entities:
-            src.append(entities[a])
-            tgt.append(entities[b])
-    src = list({e["uri"]: e for e in src}.values())
-    tgt = list({e["uri"]: e for e in tgt}.values())
+    confirmed_total = len(usable)
+    forbidden = {p for p in cannot if p[0] in entities and p[1] in entities}
+    source_uris, target_uris, usable, unchecked = training_view(usable, forbidden, _max_pairs())
+    src = [entities[u] for u in sorted(source_uris)]
+    tgt = [entities[u] for u in sorted(target_uris)]
 
     source_id = client.upload_csv(client._entities_to_csv(src, EXPORT_PROPS), "source.csv")
     target_id = client.upload_csv(client._entities_to_csv(tgt, EXPORT_PROPS), "target.csv")
@@ -496,11 +548,13 @@ def learn_type(owner, entity_type, pairs, cannot, threshold_accept, threshold_re
     _, _, learned_f1 = prf(learned_pairs, usable)
     _, _, baseline_f1 = prf(baseline_pairs, usable)
     violations = len(learned_pairs & cannot)
-    status, reason = decide(learned_f1, baseline_f1, violations, len(rule["leaves"]), _min_f1(), _auto_apply())
+    status, reason = decide(learned_f1, baseline_f1, violations, len(rule["leaves"]), _min_f1(), _auto_apply(),
+                            unchecked=unchecked)
 
     evidence = {
         "source": "wombat", "requestId": request_id, "ls": ls, "threshold": threshold,
-        "trainingPairs": len(usable), "cannotPairs": len(cannot),
+        "trainingPairs": len(usable), "confirmedPairs": confirmed_total,
+        "cannotPairs": len(cannot), "cannotUnchecked": unchecked,
         "learnedF1": round(learned_f1, 4), "baselineF1": round(baseline_f1, 4),
         "baselineLs": baseline_ls, "cannotLinkViolations": violations,
         "verdict": status or "dropped", "reason": reason,

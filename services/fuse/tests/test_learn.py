@@ -4,7 +4,7 @@ LIMES is asked, how its answer is read, and when a learned rule may go live."""
 from src.learn import (
     MAX_LEAVES, decide, default_name_metric, ls_to_rule, method_family,
     ml_config_xml, parse_learned, pick_positives, preview, prf, rule_supported,
-    training_csv,
+    sample_pairs, training_csv, training_view,
 )
 
 
@@ -125,3 +125,66 @@ def test_violations_weak_fit_and_too_many_leaves_drop_the_rule():
     assert decide(0.70, 0.5, 0, 2, 0.8, True)[0] is None
     assert decide(0.99, 0.5, 0, MAX_LEAVES + 1, 0.8, True)[0] is None
     assert decide(0.99, 0.5, 0, 0, 0.8, True)[0] is None
+
+
+# ── Training size ────────────────────────────────────────────────────────────
+
+def test_a_small_training_set_is_used_whole():
+    pairs = {("a1", "b1"), ("a2", "b2"), ("a3", "b3")}
+    assert sample_pairs(pairs, 10) == pairs
+    assert sample_pairs(pairs, 3) == pairs
+
+
+def test_a_large_training_set_is_cut_to_the_limit_spread_over_the_whole_range():
+    # 5000 confirmed pairs of one type (a code graph) made the resolver compare
+    # 5000 x 5000 names per measure and run out of heap before it learned anything.
+    pairs = {(f"a{i:05d}", f"b{i:05d}") for i in range(5000)}
+    picked = sample_pairs(pairs, 300)
+    assert len(picked) == 300 and picked <= pairs
+    ordered = sorted(picked)
+    # Not just the first 300: first and last tenth of the range are both present.
+    assert ordered[0][0] < "a00500" and ordered[-1][0] >= "a04500"
+
+
+def test_the_same_pairs_are_picked_every_time():
+    pairs = {(f"a{i:04d}", f"b{i:04d}") for i in range(1000)}
+    assert sample_pairs(pairs, 50) == sample_pairs(set(sorted(pairs, reverse=True)), 50)
+
+
+def test_a_limit_below_one_keeps_one_pair():
+    assert len(sample_pairs({("a", "b"), ("c", "d")}, 0)) == 1
+
+
+def test_every_confirmed_pair_between_uploaded_entities_is_gold():
+    # 50 groups of 15 entities that were all confirmed as the same (5250 pairs).
+    # A rule that links exactly the confirmed pairs must score 1.0, not be
+    # punished for the pairs the sample did not pick.
+    confirmed = {(f"g{g:02d}-{i:02d}", f"g{g:02d}-{j:02d}")
+                 for g in range(50) for i in range(15) for j in range(i + 1, 15)}
+    source, target, gold, unchecked = training_view(confirmed, set(), 300)
+    assert len(source) <= 300 and len(target) <= 300 and unchecked == 0
+    perfect_rule = {p for p in confirmed if p[0] in source and p[1] in target}
+    assert prf(perfect_rule, gold) == (1.0, 1.0, 1.0)
+    assert len(gold) > 300
+
+
+def test_forbidden_pairs_ride_along_within_the_same_budget():
+    confirmed = {(f"a{i:04d}", f"b{i:04d}") for i in range(2000)}
+    forbidden = {(f"x{i:03d}", f"y{i:03d}") for i in range(5)}
+    source, target, gold, unchecked = training_view(confirmed, forbidden, 300)
+    assert unchecked == 0 and len(source) == 300 and len(target) == 300
+    assert {"x000", "x004"} <= source and {"y000", "y004"} <= target
+    assert len(gold) == 295
+
+
+def test_forbidden_pairs_beyond_the_budget_are_counted_as_unchecked():
+    confirmed = {(f"a{i:04d}", f"b{i:04d}") for i in range(2000)}
+    forbidden = {(f"x{i:03d}", f"y{i:03d}") for i in range(400)}
+    source, target, _, unchecked = training_view(confirmed, forbidden, 300)
+    assert len(source) == 300 and unchecked == 400 - 75
+
+
+def test_a_rule_with_unchecked_forbidden_pairs_is_only_proposed():
+    assert decide(0.95, 0.80, 0, 1, 0.8, True)[0] == "active"
+    status, reason = decide(0.95, 0.80, 0, 1, 0.8, True, unchecked=3)
+    assert status == "proposed" and "3 pair(s)" in reason

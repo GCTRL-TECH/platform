@@ -1305,10 +1305,11 @@ class SearchReq(BaseModel):
 # ── Endpoints ────────────────────────────────────────────────────────
 
 @app.post("/extract", response_model=ExtractResponse)
-async def extract_endpoint(req: ExtractRequest):
+def extract_endpoint(req: ExtractRequest):
     """
     Run the full KEX pipeline on provided text.
     Synchronous: blocks until NER + RelEx + KG write completes.
+    A plain ``def`` (threadpool), so the event loop keeps answering /search.
     """
     text = req.text.strip()
     if not text:
@@ -1332,7 +1333,7 @@ async def extract_endpoint(req: ExtractRequest):
 
 
 @app.post("/repo")
-async def repo_endpoint(req: RepoRequest):
+def repo_endpoint(req: RepoRequest):
     """
     B1 — ingest a Python codebase into a governed structure graph.
 
@@ -1347,6 +1348,8 @@ async def repo_endpoint(req: RepoRequest):
     syntactic, not natural language.
 
     Synchronous (like /extract): blocks until the graph write completes.
+    A plain ``def`` (threadpool): as a coroutine the graph write of a whole
+    repository held the event loop, and /search went unanswered meanwhile.
     """
     files = req.files or []
     if not files:
@@ -1465,9 +1468,12 @@ async def model_status_endpoint():
 
 
 @app.get("/health")
-async def health_endpoint():
+def health_endpoint():
     """
     Health check: reports model status and Neo4j connectivity.
+
+    A plain ``def`` (threadpool): the probes below are blocking calls, and a
+    slow dependency must not hold the event loop that also answers /search.
     """
     # GLiNER model status
     ner_loaded = get_ner_pipeline().is_loaded
@@ -2068,10 +2074,15 @@ class RecurringLessonsReq(BaseModel):
 
 
 @app.post("/lessons/recurring")
-async def recurring_lessons_endpoint(req: RecurringLessonsReq):
+def recurring_lessons_endpoint(req: RecurringLessonsReq):
     """Hot lessons whose near-duplicates are warm in enough other project
     knowledge bases. Read-only: the API decides about promotion.
-    Returns {"groups": [{representative, lessonIds, compilationIds, meta}]}."""
+    Returns {"groups": [{representative, lessonIds, compilationIds, meta}]}.
+
+    A plain ``def`` on purpose: the body is blocking I/O (psycopg2, one Qdrant
+    query per hot lesson), so FastAPI runs it in the threadpool. As a coroutine
+    it held the event loop for the whole sweep and /search went unanswered
+    behind it, every memory cycle."""
     from .lessons_recurring import group_recurring
     import psycopg2
 

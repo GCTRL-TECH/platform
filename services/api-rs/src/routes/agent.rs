@@ -514,6 +514,42 @@ pub(crate) fn node_auth_clause(alias: &str, scoped: &Option<Vec<String>>) -> Str
     }
 }
 
+/// The passage search did not answer (timeout, worker down, error status).
+/// An empty `chunks` list alone reads as "nothing is known", and an agent then
+/// tells its user exactly that. Report the failure instead. `retryable` says
+/// whether asking again can help; `chunks` stays an empty list for callers that
+/// only read that field.
+fn search_failed(reason: &str, retryable: bool) -> Value {
+    tracing::error!("search_chunks: passage search failed ({reason})");
+    let error = if retryable {
+        format!("passage search temporarily unavailable ({reason}), retry once")
+    } else {
+        format!("passage search failed ({reason})")
+    };
+    json!({ "chunks": [], "error": error, "retryable": retryable })
+}
+
+#[cfg(test)]
+mod search_failed_tests {
+    // A search that failed must not look like a search that found nothing.
+    #[test]
+    fn an_unanswered_search_is_reported_as_an_error_not_as_no_results() {
+        let v = super::search_failed("timeout", true);
+        assert_eq!(v["chunks"], serde_json::json!([]));
+        assert_eq!(v["retryable"], true);
+        assert!(v["error"].as_str().unwrap().contains("timeout"));
+    }
+
+    // A refusal (wrong internal secret, request the worker does not understand)
+    // does not go away by asking again.
+    #[test]
+    fn a_refused_search_is_not_marked_retryable() {
+        let v = super::search_failed("HTTP 403", false);
+        assert_eq!(v["retryable"], false);
+        assert!(!v["error"].as_str().unwrap().contains("retry"));
+    }
+}
+
 #[cfg(test)]
 mod node_auth_clause_tests {
     use super::node_auth_clause;
@@ -1173,8 +1209,20 @@ async fn execute_tool_inner(
                 .header("X-Internal-Secret", &state.cfg.internal_secret)
                 .json(&body).timeout(Duration::from_secs(10)).send().await
             {
-                Ok(r) => r.json::<Value>().await.unwrap_or_else(|_| json!({ "chunks": [] })),
-                Err(_) => json!({ "chunks": [] }),
+                // A search that did not answer is not an empty result (see `search_failed`).
+                Ok(r) if r.status().is_success() => match r.json::<Value>().await {
+                    Ok(v) => v,
+                    Err(_) => search_failed("unreadable response", true),
+                },
+                Ok(r) => {
+                    // 5xx may recover; a 4xx (secret or request-shape mismatch
+                    // between image versions) does not, so it is not "retry".
+                    let status = r.status();
+                    let detail: String = r.text().await.unwrap_or_default().chars().take(300).collect();
+                    tracing::error!("search_chunks: KEX /search answered {status}: {detail}");
+                    search_failed(&format!("HTTP {}", status.as_u16()), status.is_server_error())
+                }
+                Err(e) => search_failed(if e.is_timeout() { "timeout" } else { "unreachable" }, true),
             };
             // Defense in depth — do not rely on the KEX image honouring `job_ids` (an
             // older worker ignores the field): drop every chunk outside the scope here,

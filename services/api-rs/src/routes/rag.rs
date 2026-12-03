@@ -682,12 +682,14 @@ async fn query(
         Ok(resp) => match resp.json::<KexSearchResp>().await {
             Ok(body) => body.chunks,
             Err(e) => {
-                tracing::warn!("KEX response parse error: {e}");
+                tracing::error!("KEX search answered without passages (error status or unreadable body): {e}");
                 vec![]
             }
         },
         Err(e) => {
-            tracing::warn!("KEX search unreachable: {e}");
+            // error!, not warn!: without RUST_LOG the API logs errors only, and an
+            // answer grounded on no passages at all has to be explainable afterwards.
+            tracing::error!("KEX search unreachable, answering without passages: {e}");
             vec![]
         }
     } };
