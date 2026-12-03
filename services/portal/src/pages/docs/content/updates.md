@@ -9,7 +9,15 @@ Transparency is part of the product. A knowledge platform you build on should vi
 keep improving - so here it is, release by release.
 
 <!-- POST-ROUTINE-ANCHOR: the shipping-test post-routine inserts auto-drafted entries as an HTML comment directly below this line; an author turns each draft into a real `## vX` section and deletes the comment. -->
-<!-- baseline-sha: b9f60db -->
+<!-- baseline-sha: b377552 -->
+
+## v0.9.35 - Search keeps answering during maintenance, rule learning copes with large code graphs
+
+*3 December 2026 · [GCTRL Team / TortillaJackson](https://github.com/TortillaJackson)*
+
+- **Search no longer comes back empty during the memory cycle.** Every memory cycle asks the extraction service which lessons recur across projects. That request ran on the service's event loop and held it, on a large instance for close to a minute. Searches waited behind it, the API gave up after ten seconds and returned no passages, and a question was answered with "not in the knowledge base". The request now runs in a worker thread, and so do the health check and the repository ingest, which blocked search in the same way. Search answers while maintenance runs.
+- **A search that fails says so.** The agent tool `search_chunks` returned an empty list when the search service did not answer. It now returns an error and states whether a retry can help, so an agent tries again instead of telling you that nothing is known. The API also writes the failure to its log at error level.
+- **Rule learning works on large code graphs.** After a merge, GCTRL learns a matching rule from the pairs you confirmed. A knowledge base with 5,000 confirmed code pairs made the resolver run out of memory after two minutes at full load, and no rule was learned. Learning now picks at most 300 pairs, spread evenly over all confirmed ones (`GCTRL_LEARN_MAX_PAIRS`). In our reproduction the same data yields a rule in six seconds. Where more pairs are marked "not the same" than one run can test, the rule is proposed and not applied on its own.
 
 ## v0.9.34 - A fresh install starts without a license, natively on Apple Silicon
 
