@@ -20,6 +20,7 @@ from qdrant_client.models import Distance, PointStruct, PointVectors, VectorPara
 
 from .embedding import EmbeddingClient
 from .netutil import qdrant_client_kwargs
+from .vector_store import ensure_payload_indexes
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,7 @@ def _ensure_collection(client, collection, dim):
             vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
         )
         logger.info("Reindex: created Qdrant collection '%s' (dim=%d)", collection, dim)
+        ensure_payload_indexes(client, collection)
         return True  # payloads absent — caller must write full payloads
     elif existing_dim != dim:
         # Dimension mismatch — must recreate. This wipes all old vectors.
@@ -75,6 +77,7 @@ def _ensure_collection(client, collection, dim):
                 vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
             )
         logger.info("Reindex: recreated '%s' with new dim=%d", collection, dim)
+        ensure_payload_indexes(client, collection)  # a recreated collection starts without any
         return True  # payloads wiped by recreation — caller must write full payloads
     # existing_dim == dim — collection is already correct; payloads intact.
     return False

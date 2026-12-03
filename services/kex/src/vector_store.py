@@ -36,6 +36,47 @@ logger = logging.getLogger(__name__)
 # QDRANT_VECTOR_SIZE if a different embedding model is configured.
 _VECTOR_SIZE = int(getattr(config, "QDRANT_VECTOR_SIZE", 768))
 
+# Payload fields a search filters on by exact value, with the index type.
+# Without an index Qdrant answers a selective filter (one knowledge base among
+# many, one kind of chunk) by walking the vector graph and checking candidate
+# after candidate: about a second per query on a 230,000-point collection, a
+# millisecond with the index. ``min_rank`` is filtered by range and stays
+# without one on purpose: an integer index would skip points whose rank was
+# ever stored as a float, and those chunks would vanish from every search.
+PAYLOAD_INDEXES = (
+    ("job_id", "keyword"),
+    ("user_id", "keyword"),
+    ("kind", "keyword"),
+    ("compilation_id", "keyword"),
+    ("source_document_id", "keyword"),
+)
+
+
+def ensure_payload_indexes(client, collection):
+    """Create the payload indexes the collection does not have yet.
+
+    Idempotent, never raises, does not wait for the build (Qdrant builds in
+    the background and keeps answering). Returns how many it asked for."""
+    try:
+        existing = set((client.get_collection(collection).payload_schema or {}).keys())
+    except Exception:  # noqa: BLE001 - unknown schema: ask for all, Qdrant ignores duplicates
+        existing = set()
+    asked = 0
+    for field, schema in PAYLOAD_INDEXES:
+        if field in existing:
+            continue
+        try:
+            client.create_payload_index(
+                collection_name=collection, field_name=field, field_schema=schema, wait=False,
+            )
+            asked += 1
+        except Exception as exc:  # noqa: BLE001 - search works without, only slower
+            logger.warning(f"VectorStore: payload index '{field}' on '{collection}' failed: {redact_url(exc)}")
+    if asked:
+        logger.info(f"VectorStore: requested {asked} payload index(es) on '{collection}'")
+    return asked
+
+
 # Namespace for deriving a stable UUID from a non-UUID identifier. Real KEX jobs
 # always carry a UUID job_id (jobs.id = uuid_generate_v4()), but bench harnesses /
 # direct KEX callers can pass an arbitrary string (e.g. "typecheck-01-r0"). The
@@ -129,6 +170,8 @@ class VectorStore:
             return False
         try:
             if client.collection_exists(self.collection):
+                # Collections created by an older worker have no payload indexes.
+                ensure_payload_indexes(client, self.collection)
                 self._collection_ready = True
                 return True
             client.create_collection(
@@ -139,6 +182,7 @@ class VectorStore:
                 f"VectorStore: created Qdrant collection '{self.collection}' "
                 f"(size={_VECTOR_SIZE}, distance=cosine)"
             )
+            ensure_payload_indexes(client, self.collection)
             self._collection_ready = True
             return True
         except Exception as exc:
