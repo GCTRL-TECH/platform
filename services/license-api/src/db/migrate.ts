@@ -70,6 +70,8 @@ const STATEMENTS: string[] = [
   `ALTER TABLE licenses ADD COLUMN IF NOT EXISTS activated_at TIMESTAMPTZ`,
   `ALTER TABLE licenses ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ`,
   `ALTER TABLE licenses ADD COLUMN IF NOT EXISTS reported_version TEXT`,
+  // Owner-chosen label to tell several keys apart; display-only.
+  `ALTER TABLE licenses ADD COLUMN IF NOT EXISTS name TEXT`,
 
   // ── token_usage (THE drift that caused the crashloop) ───────────────────
   `CREATE TABLE IF NOT EXISTS token_usage (

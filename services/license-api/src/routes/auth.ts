@@ -7,6 +7,7 @@ import { eq, and, desc, gt } from 'drizzle-orm';
 import { generateLicenseKey } from '../lib/licenseKey.js';
 import { requireSession } from '../middleware/sessionAuth.js';
 import { TIER_MONTHLY_CREDITS } from '../lib/credits.js';
+import { normalizeLicenseName, isUuid } from '../lib/licenseName.js';
 
 const router = Router();
 
@@ -76,6 +77,7 @@ router.post('/v1/auth/register', async (req: Request, res: Response): Promise<vo
     license: {
       id: license.id,
       key: license.licenseKey,
+      name: license.name,
       tier: license.tier,
       status: license.status,
     },
@@ -149,6 +151,7 @@ router.get('/v1/me', requireSession, async (req: Request, res: Response): Promis
     licenses: userLicenses.map((l) => ({
       id: l.id,
       key: l.licenseKey,
+      name: l.name,
       status: l.status,
       tier: l.tier,
       lastHeartbeatAt: l.lastHeartbeatAt,
@@ -169,6 +172,7 @@ router.get('/v1/licenses', requireSession, async (req: Request, res: Response): 
   res.json(userLicenses.map((l) => ({
     id: l.id,
     key: l.licenseKey,
+    name: l.name,
     status: l.status,
     tier: l.tier,
     lastHeartbeatAt: l.lastHeartbeatAt,
@@ -285,6 +289,12 @@ router.post('/v1/auth/change-password', requireSession, async (req: Request, res
 router.post('/v1/licenses', requireSession, async (req: Request, res: Response): Promise<void> => {
   const userId = req.sessionUser!.id;
 
+  const parsedName = normalizeLicenseName((req.body as { name?: unknown } | undefined)?.name);
+  if (!parsedName.ok) {
+    res.status(400).json({ error: parsedName.error });
+    return;
+  }
+
   const [user] = await db.select({ tier: users.tier })
     .from(users)
     .where(eq(users.id, userId))
@@ -299,6 +309,7 @@ router.post('/v1/licenses', requireSession, async (req: Request, res: Response):
   const [license] = await db.insert(licenses).values({
     userId,
     licenseKey,
+    name: parsedName.name,
     status: 'inactive',
     tier: user.tier,
   }).returning();
@@ -306,10 +317,45 @@ router.post('/v1/licenses', requireSession, async (req: Request, res: Response):
   res.status(201).json({
     id: license.id,
     key: license.licenseKey,
+    name: license.name,
     status: license.status,
     tier: license.tier,
     createdAt: license.createdAt,
   });
+});
+
+// PATCH /v1/licenses/:id — set or clear the name the owner gave this key.
+// The name is a display label only; activation and heartbeat never read it.
+router.patch('/v1/licenses/:id', requireSession, async (req: Request, res: Response): Promise<void> => {
+  const userId = req.sessionUser!.id;
+  const licenseId = req.params['id'];
+  const body = (req.body ?? {}) as { name?: unknown };
+
+  if (!('name' in body)) {
+    res.status(400).json({ error: 'name required' });
+    return;
+  }
+  const parsedName = normalizeLicenseName(body.name);
+  if (!parsedName.ok) {
+    res.status(400).json({ error: parsedName.error });
+    return;
+  }
+  if (!isUuid(licenseId)) {
+    res.status(404).json({ error: 'License not found' });
+    return;
+  }
+
+  const [updated] = await db.update(licenses)
+    .set({ name: parsedName.name })
+    .where(and(eq(licenses.id, licenseId), eq(licenses.userId, userId)))
+    .returning({ id: licenses.id, name: licenses.name });
+
+  if (!updated) {
+    res.status(404).json({ error: 'License not found' });
+    return;
+  }
+
+  res.json(updated);
 });
 
 export default router;

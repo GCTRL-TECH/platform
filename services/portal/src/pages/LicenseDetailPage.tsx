@@ -4,6 +4,7 @@ import { ArrowLeft, Clock, Terminal, Copy, CheckCircle } from 'lucide-react'
 import { useState } from 'react'
 import { apiGet } from '@/lib/api'
 import type { PortalLicense } from '@/hooks/useAuth'
+import { EditableLicenseName } from '@/components/EditableLicenseName'
 import { formatDistanceToNow, format } from 'date-fns'
 
 interface UsageDay {
@@ -107,7 +108,9 @@ export function LicenseDetailPage() {
           <ArrowLeft size={16} />
         </Link>
         <div>
-          <h1 className="text-xl font-bold text-white">License Detail</h1>
+          {license
+            ? <EditableLicenseName license={license} textClassName="text-xl font-bold text-white" />
+            : <h1 className="text-xl font-bold text-white">License Detail</h1>}
           {license && (
             <p className="text-xs text-slate-500 font-mono mt-0.5">{license.key}</p>
           )}

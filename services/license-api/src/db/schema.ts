@@ -22,6 +22,7 @@ export const licenses = pgTable('licenses', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id),
   licenseKey: text('license_key').notNull().unique(),
+  name: text('name'),
   hardwareFingerprint: text('hardware_fingerprint'),
   status: text('status').notNull().default('inactive'),
   tier: text('tier').notNull().default('free'),

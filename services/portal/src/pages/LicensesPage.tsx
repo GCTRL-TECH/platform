@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { KeyRound, ChevronRight, Clock } from 'lucide-react'
 import { apiGet } from '@/lib/api'
 import type { PortalLicense } from '@/hooks/useAuth'
+import { EditableLicenseName } from '@/components/EditableLicenseName'
 import { formatDistanceToNow } from 'date-fns'
 
 function statusBadge(status: string) {
@@ -55,11 +56,12 @@ export function LicensesPage() {
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2 mb-0.5">
-                  <span className="font-mono text-sm text-slate-200 truncate">{license.key}</span>
+                  <EditableLicenseName license={license} />
                   {statusBadge(license.status)}
                   <span className="badge-blue capitalize">{license.tier}</span>
                 </div>
                 <div className="flex items-center gap-4 text-xs text-slate-500">
+                  <span className="font-mono text-slate-400 truncate">{license.key}</span>
                   {license.activatedAt
                     ? <span>Activated {formatDistanceToNow(new Date(license.activatedAt), { addSuffix: true })}</span>
                     : <span>Not yet activated</span>

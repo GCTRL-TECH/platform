@@ -22,6 +22,8 @@ export interface PortalUser {
 export interface PortalLicense {
   id: string
   key: string
+  /** Label the owner gave this key; null until they set one. */
+  name?: string | null
   status: string
   tier: string
   lastHeartbeatAt: string | null

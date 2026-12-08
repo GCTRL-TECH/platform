@@ -6,6 +6,7 @@ import { apiGet, apiPost } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
 import type { PortalLicense } from '@/hooks/useAuth'
 import { formatDistanceToNow } from 'date-fns'
+import { EditableLicenseName, LICENSE_NAME_MAX_LENGTH } from '@/components/EditableLicenseName'
 
 interface MeResponse {
   user: { id: string; email: string; role: string; tier: string; creditsBalance: number }
@@ -34,12 +35,14 @@ function GenerateLicenseModal({ onClose, onGenerated }: { onClose: () => void; o
   const queryClient = useQueryClient()
   const [copied, setCopied] = useState(false)
   const [newKey, setNewKey] = useState<string | null>(null)
+  const [name, setName] = useState('')
 
   const mutation = useMutation({
-    mutationFn: () => apiPost<{ key: string }>('/v1/licenses', {}),
+    mutationFn: () => apiPost<{ key: string }>('/v1/licenses', { name }),
     onSuccess: (data) => {
       setNewKey(data.key)
       void queryClient.invalidateQueries({ queryKey: ['me'] })
+      void queryClient.invalidateQueries({ queryKey: ['licenses'] })
       onGenerated(data.key)
     },
   })
@@ -63,6 +66,18 @@ function GenerateLicenseModal({ onClose, onGenerated }: { onClose: () => void; o
         {!newKey ? (
           <>
             <p className="text-sm text-slate-400">Generate a new free-tier license key. You can use it to install GCTRL on another machine.</p>
+            <div>
+              <label htmlFor="new-license-name" className="label">Name (optional)</label>
+              <input
+                id="new-license-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                maxLength={LICENSE_NAME_MAX_LENGTH}
+                placeholder="e.g. Office server"
+                className="input-field"
+              />
+              <p className="text-xs text-slate-500 mt-1.5">A name helps you tell your keys apart. You can change it later.</p>
+            </div>
             <button
               onClick={() => mutation.mutate()}
               disabled={mutation.isPending}
@@ -198,17 +213,20 @@ export function DashboardPage() {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 mb-1">
                     {statusIcon(license.status)}
-                    <span className="font-mono text-sm text-slate-200 truncate">{license.key}</span>
+                    <EditableLicenseName license={license} />
                     {statusBadge(license.status)}
-                    <button
-                      onClick={(e) => copyKey(e, license.key)}
-                      className="ml-1 p-1 rounded hover:bg-slate-700 text-slate-500 hover:text-slate-300 transition-colors shrink-0"
-                      title="Copy license key"
-                    >
-                      {copiedKey === license.key ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-                    </button>
                   </div>
                   <div className="flex items-center gap-4 text-xs text-slate-500">
+                    <span className="flex items-center gap-1 min-w-0">
+                      <span className="font-mono text-slate-400 truncate">{license.key}</span>
+                      <button
+                        onClick={(e) => copyKey(e, license.key)}
+                        className="p-1 rounded hover:bg-slate-700 text-slate-500 hover:text-slate-300 transition-colors shrink-0"
+                        title="Copy license key"
+                      >
+                        {copiedKey === license.key ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                      </button>
+                    </span>
                     <span className="capitalize">{license.tier}</span>
                     {license.lastHeartbeatAt && (
                       <span className="flex items-center gap-1">
