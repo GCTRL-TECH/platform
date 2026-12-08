@@ -9,7 +9,15 @@ Transparency is part of the product. A knowledge platform you build on should vi
 keep improving - so here it is, release by release.
 
 <!-- POST-ROUTINE-ANCHOR: the shipping-test post-routine inserts auto-drafted entries as an HTML comment directly below this line; an author turns each draft into a real `## vX` section and deletes the comment. -->
-<!-- baseline-sha: 2631810 -->
+<!-- baseline-sha: ff1ddfa -->
+
+## v0.9.38 - Name your license keys
+
+*8 December 2026 · [GCTRL Team / TortillaJackson](https://github.com/TortillaJackson)*
+
+- **Every license key can carry a name.** An account with several keys showed them as a list of key strings, and you had to remember which key runs on which machine. You can now give each key a name of up to 60 characters, for example "Office server" or "Laptop Anna". Click the pencil next to a key on the dashboard, in the license list or on its detail page, type the name and press Enter. Saving an empty name removes it.
+- **Name a key when you create it.** The "New License" dialog has an optional name field. You can change the name at any time.
+- **The name is a label and nothing else.** The portal shows the name first and the key below it. Activation and heartbeat never read the name, so renaming a key changes nothing on a running installation. Only the account that owns a key can name it. The API call behind the pencil is `PATCH /v1/licenses/{id}` with the body `{"name": "Office server"}`.
 
 ## v0.9.37 - Files up to 512 MB: uploaded as a stream, handed to extraction by reference
 
