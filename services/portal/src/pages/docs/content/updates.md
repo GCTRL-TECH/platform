@@ -9,7 +9,16 @@ Transparency is part of the product. A knowledge platform you build on should vi
 keep improving - so here it is, release by release.
 
 <!-- POST-ROUTINE-ANCHOR: the shipping-test post-routine inserts auto-drafted entries as an HTML comment directly below this line; an author turns each draft into a real `## vX` section and deletes the comment. -->
-<!-- baseline-sha: a58a68e -->
+<!-- baseline-sha: 2631810 -->
+
+## v0.9.37 - Files up to 512 MB: uploaded as a stream, handed to extraction by reference
+
+*8 December 2026 · [GCTRL Team / TortillaJackson](https://github.com/TortillaJackson)*
+
+- **Large files have their own way in.** Every upload used to end at 25 MB, because the API put the whole file, base64-encoded, into the job queue. A new endpoint takes the raw bytes as the request body: `POST /api/kex/upload-stream?fileName=report.pdf&compilationId=...`, with the same token as every other call. The API writes the body to a spool file as it arrives and puts only a reference into the queue. In our test it accepted a 240 MB PDF in 5.5 seconds; its memory rose by 2 MB and the queue entry was 781 bytes. Files up to 25 MB keep their routes unchanged, and the agent tool `ingest_file` names the new endpoint when a file is too large for it.
+- **Extraction reads a large file in pieces.** The worker fetches the file to a temporary file, one large file at a time, and reads it page by page (PDF) or part by part (Excel, Word, PowerPoint, text formats). Opening a workbook whose string table unpacks to 145 MB used to cost 573 MB of memory; it now costs 88 MB.
+- **A large file is ingested up to a text limit, and GCTRL says so.** From a file that came in by the new endpoint, extraction takes the first 2,000,000 characters (`KEX_LARGE_FILE_MAX_CHARS`). When it stops there, the job result carries `truncated: true` and a `warning` that names the limit. Scanned PDFs are read by OCR up to 300 pages (`KEX_LARGE_FILE_OCR_MAX_PAGES`). Reading one file ends after 15 minutes (`KEX_LARGE_FILE_READ_SECONDS`); GCTRL ingests what it has read by then and gives the same warning. The limit keeps one file of measurement tables from occupying extraction for days; such tables belong in a database, not in a knowledge graph.
+- **Two limits you can set.** `KEX_MAX_UPLOAD_MB` (default 512) caps one file. `KEX_SPOOL_MAX_MB` (default 8192) caps all spooled files that wait for extraction; beyond it the endpoint answers 507 until the queue has drained. GCTRL deletes a spooled file as soon as extraction has read it and sweeps leftovers every 30 minutes. The bundled web proxy passes the upload through without buffering it; if you run your own proxy in front of the API, turn request buffering off for this path.
 
 ## v0.9.36 - Search in a knowledge base in a millisecond, faster graph writes, an honest re-ingest
 
