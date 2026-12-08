@@ -9,7 +9,16 @@ Transparency is part of the product. A knowledge platform you build on should vi
 keep improving - so here it is, release by release.
 
 <!-- POST-ROUTINE-ANCHOR: the shipping-test post-routine inserts auto-drafted entries as an HTML comment directly below this line; an author turns each draft into a real `## vX` section and deletes the comment. -->
-<!-- baseline-sha: ff1ddfa -->
+<!-- baseline-sha: 35c92db -->
+
+## v0.9.39 - The dashboard runs under a sub-path behind a reverse proxy
+
+*8 December 2026 · [GCTRL Team / TortillaJackson](https://github.com/TortillaJackson)*
+
+- **Mount the dashboard under a path such as `/gctrl/`.** Until now the dashboard only worked at the root of its own address. Behind a reverse proxy that serves it under a sub-path, the page stayed blank. It asked for its scripts at `/assets/...` and for the API at `/api/...`, and both requests reached the other application on that host. The dashboard now builds every address below the path it is served under: scripts, logos, API calls, links, the redirect to the login page, and the MCP and API endpoints it shows you.
+- **One header tells the dashboard its path.** Let your proxy strip the prefix and send `X-Forwarded-Prefix: /gctrl` to the `web` container. In Caddy that is `handle_path /gctrl/* { reverse_proxy gctrl-web:80 { header_up X-Forwarded-Prefix /gctrl } }`. Set `FRONTEND_URL` to the full address including the path, for example `https://example.com/gctrl`. GCTRL then builds the callback addresses of the connectors below that path as well.
+- **Nothing changes without the header.** An install at the root of its own address or port behaves as before. The header takes a plain path only. Any other value counts as the root.
+- **A trailing slash in `FRONTEND_URL` no longer breaks connector callbacks.** With `https://example.com/` GCTRL built callback addresses with a double slash, and they did not match the address registered with the provider. GCTRL now drops the trailing slash.
 
 ## v0.9.38 - Name your license keys
 
