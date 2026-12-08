@@ -1,3 +1,4 @@
+import { appOrigin } from '@/lib/basePath'
 import { useQuery } from '@tanstack/react-query'
 import { apiGet } from '@/lib/api'
 
@@ -27,15 +28,12 @@ export interface PublicConfig {
 }
 
 /**
- * Fallback computed purely from `window.location.origin`, used when the API call
+ * Fallback computed purely from the served address (origin plus path prefix), used when the API call
  * has not resolved yet or fails — so every displayed URL still reflects the real
  * served origin (never a stale `localhost:4000`).
  */
 export function fallbackPublicConfig(): PublicConfig {
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : 'http://localhost'
+  const origin = appOrigin()
   const hostname =
     typeof window !== 'undefined' && window.location?.hostname
       ? window.location.hostname

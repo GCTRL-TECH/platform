@@ -1,3 +1,4 @@
+import { appPathname } from '@/lib/basePath'
 import { useState, useEffect, useCallback } from 'react'
 import { Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
@@ -209,7 +210,7 @@ export function App() {
   // visitors (e.g. an iframe on a third-party site), so it bypasses EVERY
   // gate below (activation, setup, protected-route auth) via an early
   // return — it never touches ActivationGate/SetupGate/ProtectedRoute.
-  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/embed/')) {
+  if (typeof window !== 'undefined' && appPathname().startsWith('/embed/')) {
     return <EmbedGraphPage />
   }
 

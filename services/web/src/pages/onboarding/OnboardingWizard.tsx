@@ -1,3 +1,4 @@
+import { withBase, appOrigin } from '@/lib/basePath'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -73,7 +74,7 @@ export default function OnboardingWizard() {
     mcpServers: {
       gctrl: {
         type: 'http',
-        url: `${window.location.origin}/api/agent/mcp`,
+        url: `${appOrigin()}/api/agent/mcp`,
         headers: { Authorization: `ApiKey ${agentToken || '<your-token>'}` },
       },
     },
@@ -83,11 +84,11 @@ export default function OnboardingWizard() {
   // the framework talks to the harness endpoints directly — no MCP client
   // needed. skill.md is the agent-facing instruction sheet served by the API.
   const harnessSnippet = [
-    `GCTRL_API_URL=${window.location.origin}/api`,
+    `GCTRL_API_URL=${appOrigin()}/api`,
     `GCTRL_API_TOKEN=${agentToken || '<your-token>'}`,
     '',
     `# Invoke tools directly (access-controlled by the token):`,
-    `#   POST ${window.location.origin}/api/agent/tools/<tool>`,
+    `#   POST ${appOrigin()}/api/agent/tools/<tool>`,
     `#   Header: Authorization: ApiKey <token>`,
   ].join('\n')
 
@@ -355,7 +356,7 @@ export default function OnboardingWizard() {
                     // Open settings in a NEW TAB so the wizard never unmounts.
                     // When the user returns to this tab, the LLM gate re-checks
                     // on window focus and unlocks Continue automatically.
-                    window.open('/settings?tab=models', '_blank', 'noopener,noreferrer')
+                    window.open(withBase('/settings?tab=models'), '_blank', 'noopener,noreferrer')
                   }}
                   className="btn-primary w-full justify-center"
                 >
@@ -577,7 +578,7 @@ export default function OnboardingWizard() {
                 {[
                   { icon: Upload, label: 'Upload Files', desc: 'PDF, DOCX, XLSX, images...', action: () => { setCurrentStep('extract') } },
                   { icon: Globe, label: 'Paste Text', desc: 'Quick start with any text', action: () => { setCurrentStep('extract') } },
-                  { icon: Plug, label: 'Google Drive', desc: 'Connect your workspace', action: () => { window.open('/settings?tab=integrations', '_blank', 'noopener,noreferrer') } },
+                  { icon: Plug, label: 'Google Drive', desc: 'Connect your workspace', action: () => { window.open(withBase('/settings?tab=integrations'), '_blank', 'noopener,noreferrer') } },
                   { icon: Globe, label: 'Crawl Website', desc: 'Extract from any URL', action: () => { setCurrentStep('extract') } },
                 ].map((opt) => (
                   <button key={opt.label} onClick={opt.action}

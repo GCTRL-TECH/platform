@@ -1,3 +1,4 @@
+import { appOrigin } from '@/lib/basePath'
 import { createContext, useContext, useState, useCallback, useRef, useEffect, type ReactNode } from 'react'
 import { getToken } from '@/lib/auth'
 
@@ -121,7 +122,7 @@ export function AgentProvider({ children }: { children: ReactNode }) {
 
     try {
       const token = getToken()
-      const baseUrl = (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] ?? window.location.origin
+      const baseUrl = (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] ?? appOrigin()
       const response = await fetch(`${baseUrl}/api/agent/chat`, {
         method: 'POST',
         headers: {

@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/basePath'
 import { useState, useRef, useEffect } from 'react'
 import { Cpu, Zap, Sparkles, RefreshCw, AlertTriangle, Check, Loader2, MemoryStick, Box, Server } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -104,7 +105,7 @@ export function HardwareCard({ hardware, recommendation, isAdmin, onHardwareResc
 
     try {
       const token = getToken()
-      const resp = await fetch('/api/infra/switch-runtime', {
+      const resp = await fetch(withBase('/api/infra/switch-runtime'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -53,7 +53,7 @@ impl Config {
             neo4j_password:     opt_env("NEO4J_PASSWORD",     "password"),
             jwt_secret:         req_env("JWT_SECRET"),
             jwt_refresh_secret: opt_env("JWT_REFRESH_SECRET", "refresh-secret"),
-            frontend_url:       opt_env("FRONTEND_URL",       "http://localhost:3000"),
+            frontend_url:       opt_env("FRONTEND_URL",       "http://localhost:3000").trim_end_matches('/').to_string(),
             kex_worker_url:     opt_env("KEX_WORKER_URL",     "http://localhost:4010"),
             fuse_url:           opt_env("FUSE_URL",           "http://localhost:4020"),
             qdrant_url:         opt_env("QDRANT_URL",         "http://localhost:6333"),

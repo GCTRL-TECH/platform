@@ -19,6 +19,7 @@
  *     and only ever PUBLIC-classified nodes/edges (server-enforced).
  */
 
+import { withBase } from '@/lib/basePath'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import axios from 'axios'
 import { AlertCircle, Loader2, Search } from 'lucide-react'
@@ -27,7 +28,7 @@ import { EmbedNodeContext } from './EmbedNodeContext'
 import { matchFocusNode } from '@/lib/graph-focus'
 import type { GraphData, GraphEdge, GraphNode } from '@/components/graph-explorer/types'
 
-const BASE_URL = (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || '/api'
+const BASE_URL = (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || withBase('/api')
 
 function parseCompilationId(): string | null {
   const m = /\/embed\/graph\/([^/?#]+)/.exec(window.location.pathname)

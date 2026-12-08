@@ -1,3 +1,4 @@
+import { BASE_PATH } from '@/lib/basePath'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
@@ -28,7 +29,7 @@ if (!rootElement) throw new Error('Root element #root not found')
 
 createRoot(rootElement).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={BASE_PATH || undefined}>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <AppErrorBoundary>

@@ -1,3 +1,4 @@
+import { appOrigin } from '@/lib/basePath'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Shield,
@@ -287,8 +288,8 @@ export default function SSOPage() {
   // ── Copy State ───────────────────────────────────────────────────────────────
   const [copied, setCopied] = useState('')
 
-  const callbackUrl = `${window.location.origin}/api/auth/sso/oidc/callback`
-  const scimEndpoint = `${window.location.origin}/api/scim/v2`
+  const callbackUrl = `${appOrigin()}/api/auth/sso/oidc/callback`
+  const scimEndpoint = `${appOrigin()}/api/scim/v2`
 
   // ── Copy Helper ──────────────────────────────────────────────────────────────
   function copyText(value: string, id: string) {

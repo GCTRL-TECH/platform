@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/basePath'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useLocation } from 'react-router-dom'
 import { Eye, EyeOff, AlertCircle } from 'lucide-react'
@@ -51,7 +52,7 @@ export function LoginPage() {
       <div className="relative w-full max-w-sm animate-slide-up">
         {/* Logo */}
         <div className="mb-8 flex flex-col items-center gap-3 text-center">
-          <img src="/gctrl/stacked-color-on-darkbg.svg?v=2" alt="GCTRL" className="h-20 w-auto" />
+          <img src={withBase('/gctrl/stacked-color-on-darkbg.svg?v=2')} alt="GCTRL" className="h-20 w-auto" />
         </div>
 
         {/* Card */}

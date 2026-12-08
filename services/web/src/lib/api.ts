@@ -1,3 +1,4 @@
+import { withBase, appPathname } from '@/lib/basePath'
 import axios, { type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import {
   getToken,
@@ -7,7 +8,7 @@ import {
   clearAuthStorage,
 } from './auth'
 
-const BASE_URL = (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || '/api'
+const BASE_URL = (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || withBase('/api')
 
 export const api = axios.create({
   baseURL: BASE_URL,
@@ -80,8 +81,8 @@ api.interceptors.response.use(
         // loop only ever appeared under a real hostname.
         const hadSession = !!getToken()
         clearAuthStorage()
-        if (hadSession && window.location.pathname !== '/login') {
-          window.location.href = '/login'
+        if (hadSession && appPathname() !== '/login') {
+          window.location.href = withBase('/login')
         }
         return Promise.reject(error)
       }
@@ -105,8 +106,8 @@ api.interceptors.response.use(
         // Here a session really did exist and its refresh failed, so bouncing to the
         // login form is right — but not when we are already standing on it, which
         // would reload in place forever.
-        if (window.location.pathname !== '/login') {
-          window.location.href = '/login'
+        if (appPathname() !== '/login') {
+          window.location.href = withBase('/login')
         }
         return Promise.reject(refreshError)
       } finally {

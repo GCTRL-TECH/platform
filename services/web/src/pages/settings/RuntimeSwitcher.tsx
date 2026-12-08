@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/basePath'
 import { useState, useEffect, useRef, useCallback, useId } from 'react'
 import { Check, Wifi, WifiOff, Loader2, AlertTriangle, Eye, EyeOff, ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -193,7 +194,7 @@ export function RuntimeSwitcher({ hardware, isAdmin, activeRuntime, onSwitched }
       if (showConcurrency) body.max_concurrency = clampConcurrency(maxConcurrency)
       body.vision = visionMode
 
-      const resp = await fetch('/api/infra/switch-runtime', {
+      const resp = await fetch(withBase('/api/infra/switch-runtime'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

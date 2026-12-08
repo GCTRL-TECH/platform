@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/basePath'
 import { useState, useRef, useEffect } from 'react'
 import { X, AlertTriangle, Loader2, Check, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -54,7 +55,7 @@ export function AdvancedEmbeddingModal({ onClose, embeddingModel = '', embedding
 
     try {
       const token = getToken()
-      const resp = await fetch('/api/infra/reindex', {
+      const resp = await fetch(withBase('/api/infra/reindex'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

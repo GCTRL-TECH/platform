@@ -12,6 +12,7 @@
  *      and gives a plain /embed/graph/:id URL.
  */
 
+import { appOrigin } from '@/lib/basePath'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Share2, X, Copy, Check, KeyRound, Globe2, AlertTriangle, Loader2 } from 'lucide-react'
@@ -31,7 +32,7 @@ interface EmbedShareDialogProps {
 type Tab = 'token' | 'public'
 
 function buildUrls(compilationId: string, compilationName: string, token?: string, theme?: string) {
-  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const origin = appOrigin()
   const params = new URLSearchParams()
   if (token) params.set('token', token)
   if (theme) params.set('theme', theme)

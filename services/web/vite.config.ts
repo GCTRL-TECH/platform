@@ -3,6 +3,10 @@ import react from '@vitejs/plugin-react'
 import path from 'path'
 
 export default defineConfig({
+  // Relative asset URLs: the same build is served at the root and behind a proxy
+  // sub-path (https://host/gctrl/). nginx turns the leading "./" in index.html into
+  // the real prefix per request (see nginx.conf and src/lib/basePath.ts).
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {

@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/basePath'
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { KeyRound, Loader2, Check, ExternalLink, ArrowRight } from 'lucide-react'
@@ -21,7 +22,7 @@ export default function ActivationWizard({ onActivated }: Props) {
     setStep('activating')
 
     try {
-      const res = await fetch('/api/setup/activate', {
+      const res = await fetch(withBase('/api/setup/activate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ license_key: licenseKey.trim() }),
@@ -65,7 +66,7 @@ export default function ActivationWizard({ onActivated }: Props) {
       <div className="w-full max-w-md">
         {/* Logo / brand */}
         <div className="mb-8 flex flex-col items-center gap-3">
-          <img src="/gctrl/stacked-color-on-darkbg.svg?v=2" alt="GCTRL" className="h-20 w-auto" />
+          <img src={withBase('/gctrl/stacked-color-on-darkbg.svg?v=2')} alt="GCTRL" className="h-20 w-auto" />
           <p className="text-sm text-slate-500">Activate your installation</p>
         </div>
 

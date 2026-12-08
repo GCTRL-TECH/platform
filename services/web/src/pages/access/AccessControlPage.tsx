@@ -1,3 +1,4 @@
+import { appOrigin } from '@/lib/basePath'
 import { useState } from 'react'
 import {
   Shield, KeyRound, ScrollText, Plus, Trash2, X, Copy, Check,
@@ -568,7 +569,7 @@ function ReadWriteToggle({ write, onToggle }: { write: boolean; onToggle: () => 
 
 function ConnectHelp() {
   const [open, setOpen] = useState(false)
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001'
+  const origin = appOrigin()
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/40">
       <button onClick={() => setOpen((v) => !v)} className="flex w-full items-center justify-between px-4 py-2.5 text-left">
@@ -616,7 +617,7 @@ function ConnectHelp() {
 function AgentSnippet({ token }: { token: string }) {
   const [copied, setCopied] = useState<'remote' | 'local' | null>(null)
   const [skillCopied, setSkillCopied] = useState(false)
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3001'
+  const origin = appOrigin()
 
   async function copySkill() {
     try {

@@ -11,6 +11,7 @@
  * multiple sources.
  */
 
+import { BASE_PATH } from '@/lib/basePath'
 import { ExternalLink, FileWarning, Layers, MapPin, Quote } from 'lucide-react'
 import { NodeDetailChunks } from './NodeDetailChunks'
 import type { EntityDetail } from './types'
@@ -84,7 +85,7 @@ export function NodeDetailSource({
                     )}
                     {chunk.jobId && (
                       <a
-                        href={`/kex/${chunk.jobId}`}
+                        href={`${BASE_PATH}/kex/${chunk.jobId}`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[10px] font-medium text-indigo-300 hover:text-indigo-200 transition-colors"
@@ -146,7 +147,7 @@ export function NodeDetailSource({
               so going back is never an empty page. */}
           <div className="border-t border-slate-800 px-3 py-2">
             <a
-              href={`/kex/${job.id}`}
+              href={`${BASE_PATH}/kex/${job.id}`}
               target="_blank"
               rel="noreferrer"
               className="flex w-full items-center justify-center gap-1.5 rounded-md border border-indigo-500/40 bg-indigo-500/10 px-3 py-1.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/20 transition-colors"

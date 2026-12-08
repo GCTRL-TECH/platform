@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/basePath'
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { X, RefreshCw, Copy, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -170,7 +171,7 @@ export function UpdateModal({ onClose }: { onClose: () => void }) {
     void (async () => {
       try {
         const token = getToken()
-        const resp = await fetch('/api/update', {
+        const resp = await fetch(withBase('/api/update'), {
           headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           signal: controller.signal,
         })

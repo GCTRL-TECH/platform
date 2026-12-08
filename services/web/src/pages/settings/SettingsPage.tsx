@@ -1,3 +1,4 @@
+import { withBase, appOrigin } from '@/lib/basePath'
 import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
@@ -1856,7 +1857,7 @@ function AgentTab({ initialSubTab = 'harness' }: { initialSubTab?: AgentSubTabId
     }
   }
 
-  const origin = window.location.origin
+  const origin = appOrigin()
   const endpoint = `${origin}/api/agent/mcp`
   const tokenForConfig = mcpToken ?? '<your-access-token>'
 
@@ -2024,7 +2025,7 @@ function AgentTab({ initialSubTab = 'harness' }: { initialSubTab?: AgentSubTabId
                     </div>
                     <p className="mt-2 text-[10px] text-slate-500">
                       It&apos;s now in your API keys (config above is filled in) and can be revoked anytime on the{' '}
-                      <a href="/access" className="text-blue-400 hover:underline">Access Control page</a>.
+                      <a href={withBase('/access')} className="text-blue-400 hover:underline">Access Control page</a>.
                     </p>
                   </div>
                 ) : (
@@ -2045,7 +2046,7 @@ function AgentTab({ initialSubTab = 'harness' }: { initialSubTab?: AgentSubTabId
                 {genErr && <p className="mt-2 text-[11px] text-red-400">{genErr}</p>}
                 <p className="mt-2 text-[10px] text-slate-600">
                   Or scope a narrower token (clearance + per-graph grants) on the{' '}
-                  <a href="/access" className="inline-flex items-center gap-0.5 text-blue-400 hover:underline">
+                  <a href={withBase('/access')} className="inline-flex items-center gap-0.5 text-blue-400 hover:underline">
                     Access Control page <ExternalLink size={10} /></a>. All calls are audited and clearance-scoped.
                 </p>
               </div>
@@ -2203,7 +2204,7 @@ function McpTab() {
         <p className="mt-3 text-xs text-slate-600">
           Replace <code className="text-amber-400">&lt;your-access-token&gt;</code> with a scoped
           Access Token (created on the{' '}
-          <a href="/access" className="text-blue-400 hover:underline">Access Control</a> page). It
+          <a href={withBase('/access')} className="text-blue-400 hover:underline">Access Control</a> page). It
           is sent as <code className="text-blue-400">Authorization: ApiKey &lt;token&gt;</code>.
         </p>
       </div>
@@ -3975,7 +3976,7 @@ function LicenseTab() {
     setActivating(true)
     setResult(null)
     try {
-      const res = await fetch('/api/setup/activate', {
+      const res = await fetch(withBase('/api/setup/activate'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ license_key: key.trim() }),
@@ -4204,7 +4205,7 @@ function ConnectAgentTab() {
   const [copied, setCopied] = useState('')
   const [gatewayEnabled, setGatewayEnabled] = useState<boolean | null>(null)
 
-  const origin = window.location.origin
+  const origin = appOrigin()
   const httpEndpoint = `${origin}/api/agent/mcp`
   const apiBase = `${origin}/api`
 
@@ -4303,7 +4304,7 @@ function ConnectAgentTab() {
         </div>
         <p className="mb-4 text-xs text-slate-500">
           Go to{' '}
-          <a href="/access" className="inline-flex items-center gap-0.5 text-indigo-400 hover:underline">
+          <a href={withBase('/access')} className="inline-flex items-center gap-0.5 text-indigo-400 hover:underline">
             Access Control <ExternalLink size={10} />
           </a>{' '}
           and create a new token. Pick a clearance ceiling and grant the knowledge bases the agent
@@ -4316,7 +4317,7 @@ function ConnectAgentTab() {
               <KeyRound size={13} className="text-indigo-400" />
               <p className="text-[11px] text-slate-400">
                 Want a full-access token fast? Use the <strong className="text-slate-300">Generate full-access token</strong> button in{' '}
-                <a href="/settings?tab=agent" className="text-indigo-400 hover:underline">Settings → Agent</a>.
+                <a href={withBase('/settings?tab=agent')} className="text-indigo-400 hover:underline">Settings → Agent</a>.
               </p>
             </div>
           </div>
@@ -4346,7 +4347,7 @@ function ConnectAgentTab() {
               <WifiOff size={11} /> Gateway disabled
             </span>
           )}
-          <a href="/settings?tab=agent" className="inline-flex items-center gap-0.5 text-xs text-indigo-400 hover:underline">
+          <a href={withBase('/settings?tab=agent')} className="inline-flex items-center gap-0.5 text-xs text-indigo-400 hover:underline">
             Settings → Agent <ExternalLink size={10} />
           </a>
         </div>
@@ -4494,7 +4495,7 @@ curl -fsSL ${apiBase}/agent/skill.md -o .cursor/rules/gctrl.mdc`}
           <ExternalLink size={12} className="mt-0.5 shrink-0 text-indigo-400" />
           <p className="text-[11px] text-slate-400">
             Full setup guide and smoke-test protocol:{' '}
-            <a href="/docs/agents-mcp" className="text-indigo-400 hover:underline">Agents &amp; MCP docs</a>
+            <a href={withBase('/docs/agents-mcp')} className="text-indigo-400 hover:underline">Agents &amp; MCP docs</a>
             {' '}· Or fetch the skill directly:{' '}
             <code className="text-slate-500">{`${apiBase}/agent/skill.md`}</code>
           </p>
@@ -4539,7 +4540,7 @@ export function SettingsPage() {
 
   function handleTabClick(id: TabId) {
     setActiveTab(id)
-    window.history.replaceState(null, '', '/settings?tab=' + id)
+    window.history.replaceState(null, '', withBase('/settings?tab=' + id))
   }
 
   return (

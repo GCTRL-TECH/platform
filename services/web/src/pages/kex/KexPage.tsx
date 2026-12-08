@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/basePath'
 import { KbPicker } from '@/components/kb/KbPicker'
 import { useState, useCallback, useEffect } from 'react'
 import { useDropzone } from 'react-dropzone'
@@ -732,7 +733,7 @@ export function KexPage() {
                 </button>
                 {/* Google Drive — configure tile if not connected */}
                 {!connectedSources.some((s) => s.provider === 'google') && (
-                  <a href="/drive"
+                  <a href={withBase('/drive')}
                     className="flex items-center gap-3 rounded-lg border border-dashed border-slate-700 bg-slate-800/20 px-3 py-2.5 text-left hover:border-emerald-500/40 hover:bg-emerald-500/5 transition-colors">
                     <HardDrive size={13} className="text-slate-500" />
                     <div>
@@ -743,7 +744,7 @@ export function KexPage() {
                 )}
                 {/* SharePoint — configure tile if not connected */}
                 {!connectedSources.some((s) => s.provider === 'microsoft' || s.provider === 'sharepoint') && (
-                  <a href="/sharepoint"
+                  <a href={withBase('/sharepoint')}
                     className="flex items-center gap-3 rounded-lg border border-dashed border-slate-700 bg-slate-800/20 px-3 py-2.5 text-left hover:border-blue-500/40 hover:bg-blue-500/5 transition-colors">
                     <Building2 size={13} className="text-slate-500" />
                     <div>
@@ -763,7 +764,7 @@ export function KexPage() {
                     </div>
                   </button>
                 ) : (
-                  <a href="/obsidian"
+                  <a href={withBase('/obsidian')}
                     className="flex items-center gap-3 rounded-lg border border-dashed border-slate-700 bg-slate-800/20 px-3 py-2.5 text-left hover:border-violet-500/40 hover:bg-violet-500/5 transition-colors">
                     <BookMarked size={13} className="text-slate-500" />
                     <div>

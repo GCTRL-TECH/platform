@@ -1,3 +1,4 @@
+import { withBase } from '@/lib/basePath'
 import { KbPicker } from '@/components/kb/KbPicker'
 import {
   useState,
@@ -1130,7 +1131,7 @@ export function TalkToGraphPage() {
     }
 
     const BASE_URL =
-      (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || '/api'
+      (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || withBase('/api')
     const token = getToken()
     void fetch(`${BASE_URL}/rag/feedback`, {
       method: 'POST',
@@ -1407,7 +1408,7 @@ export function TalkToGraphPage() {
       }
 
       const BASE_URL =
-        (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || '/api'
+        (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || withBase('/api')
       const token = getToken()
 
       const res = await fetch(`${BASE_URL}/rag/query`, {
@@ -1568,7 +1569,7 @@ export function TalkToGraphPage() {
       if (compilationId) formData.append('compilationId', compilationId)
 
       const BASE_URL =
-        (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || '/api'
+        (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || withBase('/api')
       const token = getToken()
 
       const res = await fetch(`${BASE_URL}/rag/kex-from-chat`, {
@@ -1616,7 +1617,7 @@ export function TalkToGraphPage() {
     if (!trackedJobId) return
     let cancelled = false
     const BASE_URL =
-      (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || '/api'
+      (import.meta.env as Record<string, string | undefined>)['VITE_API_URL'] || withBase('/api')
     const token = getToken()
     const poll = async () => {
       try {
