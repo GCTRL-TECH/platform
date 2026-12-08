@@ -192,6 +192,11 @@ fn build_router(state: Arc<models::AppState>) -> Router {
         .merge(routes::update::public_router())
         .layer(middleware::from_fn_with_state(state.clone(), optional_auth));
 
+    let large_upload = routes::kex_stream::upload_router()
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .layer(middleware::from_fn_with_state(state.clone(), require_auth))
+        .layer(tower_http::cors::CorsLayer::permissive());
+
     Router::new()
         .merge(routes::discovery::router())   // /.well-known/agent.json + /llms.txt (public discovery)
         .nest("/api/health", routes::health::router())
@@ -205,6 +210,10 @@ fn build_router(state: Arc<models::AppState>) -> Router {
         // GET /api/internal/generation-credential — worker-to-api hop guarded by
         // X-Internal-Secret, not a user session (see routes::infra::public_router).
         .merge(routes::infra::public_router())
+        // GET/DELETE /api/internal/kex-upload/:job_id — the KEX worker fetches a
+        // spooled large upload with the one-time token from its queue entry
+        // (see routes::kex_stream).
+        .merge(routes::kex_stream::internal_router())
         // Cloaking LLM gateway: POST /v1/chat/completions (OpenAI-compatible) and
         // POST /v1/messages (+ count_tokens, GET /v1/models; Anthropic). Mounted
         // OUTSIDE the auth middleware — it does its own auth so it can accept a gctrl
@@ -224,6 +233,11 @@ fn build_router(state: Arc<models::AppState>) -> Router {
         // default, so any upload >2MB died as "Error parsing multipart/form-data
         // request" (kex /upload) before the 40MB layer ever mattered.
         .layer(axum::extract::DefaultBodyLimit::max(40 * 1024 * 1024))
+        // POST /api/kex/upload-stream — merged AFTER the two limits above so they do
+        // not apply: the route streams the body to disk and enforces its own size
+        // limit (KEX_MAX_UPLOAD_MB) chunk by chunk. `Router::layer` only wraps routes
+        // that exist when it is called, which is what keeps every other route at 40MB.
+        .merge(large_upload)
         .with_state(state)
 }
 
@@ -260,5 +274,46 @@ mod router_shape_tests {
                 .unwrap();
             assert_eq!(res.status(), StatusCode::OK, "route missing: {path}");
         }
+    }
+
+    /// `POST /api/kex/upload-stream` takes files far above the 40 MB every other
+    /// route is limited to. It gets there by being merged AFTER the limit layers
+    /// (`Router::layer` wraps only the routes that exist at that point) and it must
+    /// coexist with the `/api/kex` nest. Both are properties of axum this pins: if
+    /// either changes, a large upload dies with 413 again, or the api panics at boot.
+    #[tokio::test]
+    async fn the_stream_route_escapes_the_body_limit_and_the_kex_nest_keeps_it() {
+        use axum::routing::post;
+        use tower_http::limit::RequestBodyLimitLayer;
+
+        async fn swallow(body: Body) -> String {
+            axum::body::to_bytes(body, usize::MAX).await.map(|b| b.len().to_string()).unwrap_or_default()
+        }
+
+        let limited = Router::new().nest("/api/kex", Router::new().route("/upload", post(swallow)));
+        let large = Router::new()
+            .route("/api/kex/upload-stream", post(swallow))
+            .layer(axum::extract::DefaultBodyLimit::disable());
+        let app: Router = Router::new()
+            .merge(limited)
+            .layer(RequestBodyLimitLayer::new(16))
+            .layer(axum::extract::DefaultBodyLimit::max(16))
+            .merge(large);
+
+        let send = |path: &'static str| {
+            let app = app.clone();
+            async move {
+                app.oneshot(
+                    Request::builder().method("POST").uri(path)
+                        .header("content-length", "4096")
+                        .body(Body::from(vec![7u8; 4096])).unwrap(),
+                ).await.unwrap()
+            }
+        };
+        assert_eq!(send("/api/kex/upload").await.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        let res = send("/api/kex/upload-stream").await;
+        assert_eq!(res.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(&body[..], b"4096");
     }
 }

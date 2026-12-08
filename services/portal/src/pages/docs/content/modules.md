@@ -24,6 +24,7 @@ KEX is **job-queue based**. Ingestion runs as asynchronous jobs so large corpora
 |--------|------|---------|
 | `POST` | `/api/kex/extract` | Run extraction over supplied text/source |
 | `POST` | `/api/kex/upload` | Upload a file for ingestion |
+| `POST` | `/api/kex/upload-stream` | Upload a large file (above 25 MB) as the raw request body, `?fileName=...&compilationId=...` |
 | `GET`  | `/api/kex/jobs` | List extraction jobs and their status |
 
 ## FUSE - Knowledge Fusion / Entity Resolution

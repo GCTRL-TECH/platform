@@ -613,6 +613,9 @@ def _worker_loop(worker_id: int, stop_event: threading.Event) -> None:
             # A2 dossiers can cite where a fact came from.
             origin: str | None = None
             crawled_urls: list[str] | None = None
+            # Set when a large file was only partly read (text budget) - see
+            # _extract_spooled_upload. Reported on the result, never silent.
+            large_file_warning = None
             if job_type == "url":
                 text = extract_from_url(job_input)
                 origin = job_input if isinstance(job_input, str) else None
@@ -641,12 +644,17 @@ def _worker_loop(worker_id: int, stop_event: threading.Event) -> None:
                 text = job_input
             elif job_type == "file":
                 # File uploaded as base64 JSON: {"fileBase64": "...", "mimetype": "...", "originalFilename": "..."}
+                # A large file arrives by reference instead: {"fileRef": "<job id>", "fileToken": "...",
+                # "sizeBytes": n, ...} - fetched from the api's upload spool and read from disk.
                 import base64
                 file_data = json.loads(job_input)
-                file_bytes = base64.b64decode(file_data["fileBase64"])
                 mimetype = file_data.get("mimetype", "application/octet-stream")
                 _fname = file_data.get("originalFilename") or file_data.get("fileName") or "document"
-                text = _extract_job_text(file_bytes, mimetype, _fname, vision_ctx)
+                if file_data.get("fileRef"):
+                    text, large_file_warning = _extract_spooled_upload(job_id, file_data, mimetype, _fname, vision_ctx)
+                else:
+                    file_bytes = base64.b64decode(file_data["fileBase64"])
+                    text = _extract_job_text(file_bytes, mimetype, _fname, vision_ctx)
                 origin = file_data.get("originalFilename") or file_data.get("fileName")
                 logger.info(f"[{job_id}] Extracted {len(text)} chars from file ({mimetype})")
             elif job_type == "kex_sharepoint":
@@ -749,6 +757,9 @@ def _worker_loop(worker_id: int, stop_event: threading.Event) -> None:
             # Record crawl provenance on the result for the dashboard.
             if crawled_urls:
                 result["crawled_urls"] = crawled_urls
+            if large_file_warning:
+                result["truncated"] = True
+                result["warning"] = " ".join(w for w in (result.get("warning"), large_file_warning) if w)
             report_usage("kex_extract", len(text), check_result["credits_spent"])
             _extend_ontology(ontology_id, result)
             result["duration_ms"] = int((time.monotonic() - _job_start) * 1000)
@@ -802,6 +813,52 @@ def _extract_job_text(file_bytes, mimetype, filename, vision_ctx):
         return _extract_image_ocr(file_bytes)
     hook = vision.page_hook_for(vision_ctx) if vision is not None else None
     return extract_text(file_bytes, mimetype, filename=filename, page_hook=hook)
+
+
+# One large file at a time: fetching and reading it is the only moment a large
+# upload costs memory and temp disk, and three workers doing that at once would
+# multiply it. The other workers keep serving ordinary jobs meanwhile; the job's
+# heartbeat is already running, so waiting here never looks like a dead worker.
+_LARGE_FILE_LOCK = threading.Lock()
+
+
+def _extract_spooled_upload(job_id, file_data, mimetype, filename, vision_ctx):
+    """Text of an upload that arrived by reference (api-rs routes/kex_stream.rs).
+
+    Downloads the spooled file to a temp file, reads it from disk under the text
+    budget (src/sources/large_file.py) and removes the temp file again. Returns
+    ``(text, warning)``; ``warning`` is None when the whole file was read.
+    """
+    from .sources import large_file
+
+    try:
+        from . import vision
+        hook = vision.page_hook_for(vision_ctx)
+    except Exception as exc:  # noqa: BLE001 - never let the vision layer break ingest
+        logger.warning(f"vision module unavailable ({exc}) — OCR only")
+        hook = None
+
+    with _LARGE_FILE_LOCK:
+        large_file.remove_stale_temp_files()
+        path = large_file.fetch_spooled_upload(
+            file_data["fileRef"], file_data.get("fileToken"), file_data.get("sizeBytes"),
+        )
+        try:
+            size_mb = os.path.getsize(path) / (1024 * 1024)
+            logger.info(f"[{job_id}] Large upload fetched ({size_mb:.0f} MB), reading from disk")
+            text, warning = large_file.extract_large_file(
+                path, mimetype, filename,
+                lambda data: _extract_job_text(data, mimetype, filename, vision_ctx),
+                page_hook=hook,
+            )
+        finally:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    if warning:
+        logger.warning(f"[{job_id}] {warning}")
+    return text, warning
 
 
 def _start_job_heartbeat(job_id: str) -> threading.Event:

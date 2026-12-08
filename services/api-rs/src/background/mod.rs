@@ -77,6 +77,18 @@ pub fn spawn_all(state: Arc<AppState>) {
         }
     });
 
+    // Upload spool: large files wait on disk for the KEX worker, which deletes
+    // each one after fetching it. This sweep removes what is left behind
+    // (cancelled or failed jobs, aborted uploads) - see routes::kex_stream.
+    let s = state.clone();
+    tokio::spawn(async move {
+        sleep(Duration::from_secs(60)).await;
+        loop {
+            crate::routes::kex_stream::sweep_spool(&s).await;
+            sleep(Duration::from_secs(1800)).await;
+        }
+    });
+
     // License heartbeat: ship local token_usage deltas to the central
     // license-api so the user's dashboard at gctrl.tech mirrors local truth.
     let s = state.clone();

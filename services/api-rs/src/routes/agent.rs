@@ -1732,7 +1732,7 @@ async fn execute_tool_inner(
             };
             const MAX_DECODED_BYTES: usize = 25 * 1024 * 1024;
             if bytes.len() > MAX_DECODED_BYTES {
-                return json!({ "error": "file too large — max 25MB decoded" });
+                return json!({ "error": "file too large — max 25MB decoded. Larger files: send the raw bytes to POST /api/kex/upload-stream?fileName=… (same token)" });
             }
 
             let compilation_id = args["compilationId"].as_str().and_then(|s| s.parse::<uuid::Uuid>().ok());

@@ -779,6 +779,44 @@ pub(crate) async fn submit_upload(
     ontology_id: Option<Uuid>,
     classification_level_id: Option<Uuid>,
     compilation_id: Option<Uuid>,
+    source_ref: Option<&str>,
+    force: bool,
+) -> Result<Submitted> {
+    submit_upload_body(
+        state, claims, UploadBody::Inline(bytes), file_name, ontology_id,
+        classification_level_id, compilation_id, source_ref, force,
+    ).await
+}
+
+/// How an uploaded file reaches the KEX worker.
+pub(crate) enum UploadBody<'a> {
+    /// The bytes travel base64-encoded inside the queue entry. Fine up to the
+    /// 25 MB the JSON and multipart routes accept.
+    Inline(&'a [u8]),
+    /// The file was streamed to the upload spool (`routes::kex_stream`); the queue
+    /// entry carries only the reference and the worker fetches the bytes itself.
+    /// Nothing of the file passes through Redis or stays in the API's memory.
+    Spooled {
+        /// Pre-assigned job id: the spool file is named after it.
+        job_id: Uuid,
+        /// SHA-256 (hex) computed while streaming, same value `hash_content` yields.
+        content_hash: &'a str,
+        size_bytes: u64,
+        /// One-time secret the worker presents to fetch exactly this file. Goes
+        /// into the queue entry only, never into `jobs.input`.
+        token: &'a str,
+    },
+}
+
+/// `submit_upload` for either transport (see `UploadBody`).
+pub(crate) async fn submit_upload_body(
+    state: &Arc<crate::models::AppState>,
+    claims: &JwtClaims,
+    body: UploadBody<'_>,
+    file_name: &str,
+    ontology_id: Option<Uuid>,
+    classification_level_id: Option<Uuid>,
+    compilation_id: Option<Uuid>,
     // `source_ref`: where the file actually came from — an absolute path, a URL, a
     // vault location. `None` falls back to the bare file name, which is what every
     // caller effectively sent before. The distinction matters: two different
@@ -791,11 +829,13 @@ pub(crate) async fn submit_upload(
     force: bool,
 ) -> Result<Submitted> {
     enforce_classification_ceiling(&state.db, claims, classification_level_id).await?;
-    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
 
     let mimetype = mime_for_filename(file_name);
 
-    let job_id = Uuid::new_v4();
+    let job_id = match &body {
+        UploadBody::Inline(_) => Uuid::new_v4(),
+        UploadBody::Spooled { job_id, .. } => *job_id,
+    };
 
     let (resolved_ontology_id, entity_types) = resolve_ontology(&state.db, claims.sub, ontology_id).await;
 
@@ -808,7 +848,10 @@ pub(crate) async fn submit_upload(
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .unwrap_or(file_name);
-    let content_hash = crate::services::source_docs::hash_content(bytes);
+    let content_hash = match &body {
+        UploadBody::Inline(bytes) => crate::services::source_docs::hash_content(bytes),
+        UploadBody::Spooled { content_hash, .. } => content_hash.to_string(),
+    };
     let source_doc = crate::services::source_docs::resolve_source_document(
         &state.db, claims.sub, None, source_path, Some(file_name),
         &content_hash, None,
@@ -833,13 +876,7 @@ pub(crate) async fn submit_upload(
          VALUES ($1, $2, 'kex_upload', 'pending', $3, $4, $5, $6)"
     )
     .bind(job_id).bind(claims.sub)
-    .bind(json!({
-        "fileName": file_name,
-        // Kept alongside fileName so the readable-provenance chain
-        // (COALESCE(fileName, sourceRef, …)) can show the full location.
-        "sourceRef": source_ref,
-        "ontologyId": resolved_ontology_id,
-    }))
+    .bind(job_input_json(file_name, source_ref, resolved_ontology_id, &body))
     .bind(classification_level_id)
     .bind(source_document_id)
     .bind(claims.api_key_id)
@@ -858,12 +895,7 @@ pub(crate) async fn submit_upload(
         None
     };
 
-    // KEX worker parses `input` as a JSON string with fileBase64, mimetype, originalFilename
-    let kex_input = json!({
-        "fileBase64": encoded,
-        "mimetype": mimetype,
-        "originalFilename": file_name,
-    }).to_string();
+    let kex_input = worker_file_input(&body, mimetype, file_name);
 
     let mut payload = json!({
         "job_id": job_id, "user_id": claims.sub, "type": "file",
@@ -880,6 +912,47 @@ pub(crate) async fn submit_upload(
         .map_err(|e| AppError::Internal(e.to_string()))?;
 
     Ok(Submitted { job_id, reused: false })
+}
+
+/// The `jobs.input` JSON of an upload. A spooled file also records its size; the
+/// fetch token deliberately stays out (this column is readable by the user).
+fn job_input_json(
+    file_name: &str,
+    source_ref: Option<&str>,
+    ontology_id: Option<Uuid>,
+    body: &UploadBody<'_>,
+) -> Value {
+    let mut input = json!({
+        "fileName": file_name,
+        // Kept alongside fileName so the readable-provenance chain
+        // (COALESCE(fileName, sourceRef, …)) can show the full location.
+        "sourceRef": source_ref,
+        "ontologyId": ontology_id,
+    });
+    if let UploadBody::Spooled { size_bytes, .. } = body {
+        input["sizeBytes"] = json!(size_bytes);
+    }
+    input
+}
+
+/// The `input` string the KEX worker parses for a `file` job: either the bytes
+/// themselves (`fileBase64`) or the reference to the spooled file (`fileRef` +
+/// `fileToken`), always with `mimetype` and `originalFilename`.
+fn worker_file_input(body: &UploadBody<'_>, mimetype: &str, file_name: &str) -> String {
+    match body {
+        UploadBody::Inline(bytes) => json!({
+            "fileBase64": base64::engine::general_purpose::STANDARD.encode(bytes),
+            "mimetype": mimetype,
+            "originalFilename": file_name,
+        }),
+        UploadBody::Spooled { job_id, size_bytes, token, .. } => json!({
+            "fileRef": job_id,
+            "fileToken": token,
+            "sizeBytes": size_bytes,
+            "mimetype": mimetype,
+            "originalFilename": file_name,
+        }),
+    }.to_string()
 }
 
 /// What a submission produced: a new extraction job, or an existing one whose
